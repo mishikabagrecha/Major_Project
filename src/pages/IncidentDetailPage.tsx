@@ -117,7 +117,7 @@ export default function IncidentDetailPage() {
               onClick={() => navigate(`/copilot/${id}`)}
               id="open-copilot-btn"
             >
-              <Bot size={13} /> Open in Copilot Workspace
+              <Bot size={13} /> Open in Security Assistant
             </Button>
           </div>
         </div>
@@ -125,7 +125,7 @@ export default function IncidentDetailPage() {
 
       {justSubmitted && (
         <Alert variant="success" icon={<CheckCircle size={15} />}>
-          Incident report #{incident.reportNumber} logged successfully. The triage copilot has indexed this case.
+          Your report has been submitted successfully (Report #{incident.reportNumber}). Our automated security assistant has analyzed this case and provided immediate guidance below.
         </Alert>
       )}
 

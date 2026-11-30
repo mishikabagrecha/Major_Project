@@ -169,6 +169,134 @@ def get_recommendations_for_incident(
             "order": 5
         })
 
+    elif category == "credential_theft":
+        recs.append({
+            "action": "Immediately revoke and sign out all active sessions across all devices from your account security dashboard",
+            "priority": "immediate",
+            "category": "containment",
+            "order": 1
+        })
+        recs.append({
+            "action": "Reset your primary account password immediately from a known-clean device",
+            "priority": "immediate",
+            "category": "containment",
+            "order": 2
+        })
+        recs.append({
+            "action": "If a banking or payment OTP was shared, immediately call your bank's 24/7 fraud emergency number to block your debit/credit card and freeze transactions",
+            "priority": "immediate",
+            "category": "containment",
+            "order": 3
+        })
+        recs.append({
+            "action": "Re-register your Multi-Factor Authentication (MFA) authenticator app and remove any unfamiliar authentication tokens or push devices",
+            "priority": "high",
+            "category": "remediation",
+            "order": 4
+        })
+        recs.append({
+            "action": "Report the fraud attempt to the National Cyber Crime Portal or call Cyber Fraud Helpline 1930",
+            "priority": "medium",
+            "category": "investigation",
+            "order": 5
+        })
+
+    elif category == "account_compromise":
+        recs.append({
+            "action": "Perform an emergency global signout to terminate all active desktop, web, and mobile sessions",
+            "priority": "immediate",
+            "category": "containment",
+            "order": 1
+        })
+        recs.append({
+            "action": "Change the password for this account and all other accounts where you reused the same password",
+            "priority": "immediate",
+            "category": "containment",
+            "order": 2
+        })
+        recs.append({
+            "action": "Verify and update your recovery email address, backup phone numbers, and security questions",
+            "priority": "high",
+            "category": "remediation",
+            "order": 3
+        })
+        recs.append({
+            "action": "Inspect email mailbox forwarding rules and delete filters that attackers set up to intercept password reset emails",
+            "priority": "high",
+            "category": "investigation",
+            "order": 4
+        })
+        recs.append({
+            "action": "Audit connected third-party applications and revoke permissions for any unrecognized services",
+            "priority": "medium",
+            "category": "prevention",
+            "order": 5
+        })
+
+    elif category == "data_exposure":
+        recs.append({
+            "action": "Immediately change file or folder sharing permissions to 'Restricted' and disable public web link sharing",
+            "priority": "immediate",
+            "category": "containment",
+            "order": 1
+        })
+        recs.append({
+            "action": "If passwords, API secret keys, or database credentials were exposed, immediately revoke and rotate them",
+            "priority": "immediate",
+            "category": "containment",
+            "order": 2
+        })
+        recs.append({
+            "action": "Export and preserve cloud access and audit download logs to identify which IP addresses accessed or downloaded the files",
+            "priority": "high",
+            "category": "investigation",
+            "order": 3
+        })
+        recs.append({
+            "action": "Notify the institutional Data Protection / Privacy Officer regarding potential breach disclosure requirements",
+            "priority": "high",
+            "category": "remediation",
+            "order": 4
+        })
+        recs.append({
+            "action": "Enable institutional Data Loss Prevention (DLP) alerts to detect future accidental external sharing of confidential records",
+            "priority": "medium",
+            "category": "prevention",
+            "order": 5
+        })
+
+    elif category == "suspicious_link":
+        recs.append({
+            "action": "Do NOT click the link, scan QR codes, or download any attachments sent in the suspicious message",
+            "priority": "immediate",
+            "category": "containment",
+            "order": 1
+        })
+        recs.append({
+            "action": "If you already opened the link, close the browser tab immediately and clear recent browsing cookies/cache",
+            "priority": "immediate",
+            "category": "containment",
+            "order": 2
+        })
+        recs.append({
+            "action": "If any credentials or personal info were typed on the page, immediately change your password from the official website directly",
+            "priority": "immediate",
+            "category": "containment",
+            "order": 3
+        })
+        recs.append({
+            "action": "Use our safe link inspection tool to evaluate the URL structure without establishing an outbound connection",
+            "priority": "high",
+            "category": "investigation",
+            "order": 4
+        })
+        recs.append({
+            "action": "Block the sender and report the message as spam/phishing in your messaging client",
+            "priority": "medium",
+            "category": "prevention",
+            "order": 5
+        })
+
     else:  # other / benign
         recs.append({
             "action": "Contact the standard university IT Service Desk for general hardware or software troubleshooting",

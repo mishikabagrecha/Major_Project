@@ -121,6 +121,8 @@ def extract_observable_indicators(
         ("brute force", "high", "High-volume repeated password attempt pattern observed"),
         ("powershell", "high", "Command-line script execution (PowerShell) referenced on endpoint"),
         ("mimikatz", "critical", "Known credential-dumping tool execution (Mimikatz) detected"),
+        ("locked out", "high", "User locked out of account; possible unauthorized password reset"),
+        ("forwarding rule", "high", "Unauthorized email forwarding or delete rule identified in mailbox"),
     ]
     for kw, sev, desc in auth_markers:
         if kw in combined_text.lower():
@@ -131,7 +133,47 @@ def extract_observable_indicators(
                 "evidence_source": "Submitted text"
             })
 
-    # 8. Evidence File Attachment Indicators
+    # 8. OTP & Credential Interception Markers
+    otp_markers = [
+        ("shared otp", "critical", "Direct disclosure of One-Time Password (OTP) to unauthorized third party"),
+        ("gave otp", "critical", "Direct disclosure of One-Time Password (OTP) to unauthorized third party"),
+        ("shared password", "critical", "Direct disclosure of primary account password to external party"),
+        ("gave password", "critical", "Direct disclosure of primary account password to external party"),
+        ("entered password", "high", "Account password submitted on unverified destination form"),
+        ("entered credentials", "high", "Account credentials submitted on unverified destination form"),
+        ("verification code", "high", "Reference to One-Time SMS/Authenticator verification code"),
+        ("2fa code", "high", "Reference to Two-Factor Authentication push code or token"),
+    ]
+    for kw, sev, desc in otp_markers:
+        if kw in combined_text.lower():
+            indicators.append({
+                "description": desc,
+                "type": "behavioral",
+                "severity": sev,
+                "evidence_source": "Submitted text"
+            })
+
+    # 9. Data Exposure & Information Leak Markers
+    data_exposure_markers = [
+        ("public link", "high", "Publicly accessible file sharing link identified"),
+        ("public drive", "high", "Cloud storage drive exposed without access control restrictions"),
+        ("anyone with the link", "high", "Unrestricted 'anyone with link' sharing configuration"),
+        ("student records", "high", "Confidential student records or academic transcripts referenced"),
+        ("ssn", "critical", "Social Security Number (SSN) / national ID exposure referenced"),
+        ("credit card", "critical", "Payment card numbers or CVV codes referenced in exposure"),
+        ("data leak", "high", "Potential unauthorized disclosure of sensitive data"),
+        ("data exposure", "high", "Potential unauthorized disclosure of sensitive data"),
+    ]
+    for kw, sev, desc in data_exposure_markers:
+        if kw in combined_text.lower():
+            indicators.append({
+                "description": desc,
+                "type": "behavioral",
+                "severity": sev,
+                "evidence_source": "Submitted text"
+            })
+
+    # 10. Evidence File Attachment Indicators
     for fname in evidence_names:
         lower_fname = fname.lower()
         if lower_fname.endswith((".exe", ".vbs", ".bat", ".ps1", ".scr", ".dll")):

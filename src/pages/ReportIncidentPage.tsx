@@ -1,5 +1,5 @@
-import { useState, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useRef, useCallback, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import {
   Shield,
@@ -7,17 +7,20 @@ import {
   X,
   AlertCircle,
   CheckCircle,
-  FileText,
   Info,
   ChevronRight,
   ArrowLeft,
   Mail,
-  HardDrive,
-  Lock,
-  Globe,
+  Link2,
   KeyRound,
-  FileQuestion,
-  LucideIcon
+  Lock,
+  CreditCard,
+  Laptop,
+  UserX,
+  HelpCircle,
+  ShieldAlert,
+  FileCheck2,
+  FileText
 } from 'lucide-react';
 import { Button, Alert } from '@/components/ui';
 import { incidentApi } from '@/services/apiClient';
@@ -33,35 +36,89 @@ const ALLOWED_TYPES = [
 ];
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
-interface CategoryOption {
-  value: IncidentCategory;
+interface SimpleOption {
+  id: string;
+  category: IncidentCategory;
   label: string;
-  desc: string;
-  icon: LucideIcon;
+  example: string;
+  icon: any;
 }
 
-const CATEGORIES: CategoryOption[] = [
-  { value: 'phishing', label: 'Phishing & Impersonation', desc: 'Deceptive emails, fraudulent login portals, spoofed sender domains', icon: Mail },
-  { value: 'financial_fraud', label: 'Financial Fraud & Wire Redirection', desc: 'Vendor banking alterations, wire transfers, payroll deposit tampering', icon: Globe },
-  { value: 'malware', label: 'Malware & Ransomware', desc: 'Ransom demand notes, encrypted file extensions, suspicious script execution', icon: HardDrive },
-  { value: 'unauthorized_access', label: 'Unauthorized Access', desc: 'Impossible travel alert, brute-force logins, compromised SSO sessions', icon: KeyRound },
-  { value: 'data_breach', label: 'Data Exposure & Leak', desc: 'Confidential documents, student or financial records inadvertently leaked', icon: Lock },
-  { value: 'other', label: 'Other Security Anomaly', desc: 'Unusual security event or unclassified suspicious activity', icon: FileQuestion },
+const WHAT_HAPPENED_OPTIONS: SimpleOption[] = [
+  {
+    id: 'suspicious_message',
+    category: 'phishing',
+    label: 'I received a suspicious message',
+    example: 'A strange SMS, email, or chat asking for urgent action or verification',
+    icon: Mail,
+  },
+  {
+    id: 'clicked_link',
+    category: 'phishing',
+    label: 'I clicked a suspicious link',
+    example: 'Clicked a web link from an unexpected message or fake login page',
+    icon: Link2,
+  },
+  {
+    id: 'account_hacked',
+    category: 'unauthorized_access',
+    label: 'My account was hacked',
+    example: 'Locked out of email, password changed, or strange messages sent from your account',
+    icon: Lock,
+  },
+  {
+    id: 'shared_otp',
+    category: 'social_engineering',
+    label: 'I shared an OTP or password',
+    example: 'Gave a verification code, PIN, or password to someone on call or text',
+    icon: KeyRound,
+  },
+  {
+    id: 'unknown_transaction',
+    category: 'financial_fraud',
+    label: 'I noticed an unknown transaction',
+    example: 'Money deducted, fake invoice, unauthorized purchase or payment request',
+    icon: CreditCard,
+  },
+  {
+    id: 'device_suspicious',
+    category: 'malware',
+    label: 'My device is behaving suspiciously',
+    example: 'Strange pop-ups, slow computer, unknown apps installed, or files locked',
+    icon: Laptop,
+  },
+  {
+    id: 'unauthorized_access',
+    category: 'unauthorized_access',
+    label: 'I noticed unauthorized access',
+    example: 'Security alert showing someone logged in from another city or device',
+    icon: UserX,
+  },
+  {
+    id: 'something_else',
+    category: 'other',
+    label: 'Something else',
+    example: 'Any other unusual security situation or strange behavior',
+    icon: HelpCircle,
+  },
 ];
 
-interface FormData {
+interface FormValues {
+  optionId: string;
   category: IncidentCategory;
   title: string;
   description: string;
-  incidentDate: string;
   suspiciousUrl: string;
   suspiciousSender: string;
+  incidentDate: string;
   consentGiven: boolean;
 }
 
 export default function ReportIncidentPage() {
   const { user } = useAuthStore();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
   const [step, setStep] = useState(1);
   const [files, setFiles] = useState<File[]>([]);
   const [fileErrors, setFileErrors] = useState<string[]>([]);
@@ -70,15 +127,39 @@ export default function ReportIncidentPage() {
   const [apiError, setApiError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const { register, handleSubmit, watch, trigger, formState: { errors } } = useForm<FormData>({
+  const initialUrl = searchParams.get('url') || '';
+  const initialDesc = searchParams.get('desc') || '';
+
+  const { register, handleSubmit, watch, setValue, trigger, formState: { errors } } = useForm<FormValues>({
     defaultValues: {
+      optionId: initialUrl ? 'clicked_link' : initialDesc ? 'suspicious_message' : 'suspicious_message',
       category: 'phishing',
+      title: initialUrl ? 'Suspicious link detected' : '',
+      description: initialDesc || '',
+      suspiciousUrl: initialUrl,
+      suspiciousSender: '',
       incidentDate: new Date().toISOString().slice(0, 16),
-      consentGiven: true
+      consentGiven: true,
     },
   });
 
-  const category = watch('category');
+  const selectedOptionId = watch('optionId');
+  const selectedOption = WHAT_HAPPENED_OPTIONS.find((o) => o.id === selectedOptionId) || WHAT_HAPPENED_OPTIONS[0];
+
+  useEffect(() => {
+    if (selectedOption) {
+      setValue('category', selectedOption.category);
+    }
+  }, [selectedOptionId, setValue]);
+
+  function selectWhatHappened(opt: SimpleOption) {
+    setValue('optionId', opt.id);
+    setValue('category', opt.category);
+    if (!watch('title')) {
+      setValue('title', opt.label);
+    }
+    setStep(2);
+  }
 
   function addFiles(incoming: FileList | null) {
     if (!incoming) return;
@@ -87,11 +168,11 @@ export default function ReportIncidentPage() {
 
     Array.from(incoming).forEach((f) => {
       if (!ALLOWED_TYPES.includes(f.type)) {
-        errs.push(`${f.name}: unsupported file type`);
+        errs.push(`${f.name}: file type not supported. Please use image or PDF.`);
       } else if (f.size > MAX_FILE_SIZE) {
-        errs.push(`${f.name}: exceeds 10 MB limit`);
+        errs.push(`${f.name}: exceeds 10 MB limit.`);
       } else if (files.length + newFiles.length >= 5) {
-        errs.push(`${f.name}: maximum 5 files allowed`);
+        errs.push('Maximum 5 files allowed.');
       } else {
         newFiles.push(f);
       }
@@ -107,83 +188,101 @@ export default function ReportIncidentPage() {
     addFiles(e.dataTransfer.files);
   }, [files]);
 
-  async function goNext() {
-    const fields: (keyof FormData)[] = step === 1 ? ['category'] : ['title', 'description'];
-    const valid = await trigger(fields);
-    if (valid) setStep((s) => s + 1);
+  function removeFile(index: number) {
+    setFiles((prev) => prev.filter((_, i) => i !== index));
   }
 
-  async function onSubmit(data: FormData) {
-    if (!data.consentGiven) {
-      setApiError('You must acknowledge the verification and security notice.');
+  async function goNext() {
+    if (step === 1) {
+      setStep(2);
       return;
     }
+    if (step === 2) {
+      const valid = await trigger(['title', 'description']);
+      if (valid) setStep(3);
+      return;
+    }
+    if (step === 3) {
+      setStep(4);
+      return;
+    }
+  }
+
+  async function onSubmit(data: FormValues) {
+    if (!data.consentGiven) {
+      setApiError('Please confirm the checkbox to submit your report.');
+      return;
+    }
+
     setSubmitting(true);
     setApiError('');
 
     const payload: CreateIncidentPayload = {
-      title: data.title,
-      description: data.description,
+      title: data.title.trim(),
+      description: data.description.trim(),
       category: data.category,
       incidentDate: data.incidentDate || undefined,
-      suspiciousUrl: data.suspiciousUrl || undefined,
-      suspiciousSender: data.suspiciousSender || undefined,
+      suspiciousUrl: data.suspiciousUrl?.trim() || undefined,
+      suspiciousSender: data.suspiciousSender?.trim() || undefined,
       evidenceFiles: files,
       consentGiven: data.consentGiven,
     };
 
-    const result = await incidentApi.create(payload, user!.id);
+    const result = await incidentApi.create(payload, user?.id || '');
     setSubmitting(false);
 
     if (result.ok && result.data) {
       navigate(`/incidents/${result.data.id}?submitted=true`);
     } else {
-      setApiError(result.error?.message ?? 'Incident submission failed. Please try again.');
+      setApiError(result.error?.message || 'Your report could not be submitted. Please try again.');
     }
   }
 
-  const steps = [
-    { num: 1, label: 'Classification' },
-    { num: 2, label: 'Incident Details' },
-    { num: 3, label: 'Evidence Files' },
-    { num: 4, label: 'Review & Submit' },
+  const STEPS = [
+    { num: 1, label: 'What happened?' },
+    { num: 2, label: 'Tell us the details' },
+    { num: 3, label: 'Add evidence' },
+    { num: 4, label: 'Review & submit' },
   ];
 
   return (
-    <div style={{ maxWidth: '820px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <div style={{ maxWidth: '820px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
       {/* Header */}
       <div>
         <h1 style={{ fontSize: '1.5rem', fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
-          Report Security Incident
+          Report a Security Problem
         </h1>
-        <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
-          Submit observed cyber threats for triage, lexical analysis, and recommended response steps.
+        <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+          Follow these quick steps to alert our security team. We will immediately assess the risk and give you clear advice on what to do next.
         </p>
       </div>
 
-      {/* Structured Step Bar */}
+      {/* Progress Stepper */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         padding: '0.75rem 1.25rem',
-        background: 'var(--bg-surface)',
+        background: 'var(--bg-card)',
         border: '1px solid var(--border-default)',
-        borderRadius: 'var(--radius-md)'
+        borderRadius: 'var(--radius-md)',
+        flexWrap: 'wrap',
+        gap: '0.75rem',
       }}>
-        {steps.map((s, idx) => (
+        {STEPS.map((s, idx) => (
           <div key={s.num} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <span style={{
-              width: 22,
-              height: 22,
+              width: 24,
+              height: 24,
               borderRadius: '50%',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontSize: '0.75rem',
               fontWeight: 600,
-              background: step > s.num ? 'var(--color-success)' : step === s.num ? 'var(--color-accent)' : 'var(--bg-hover)',
-              color: step >= s.num ? '#FFFFFF' : 'var(--text-muted)'
+              background: step > s.num ? 'var(--color-success)' : step === s.num ? 'var(--color-primary)' : 'var(--bg-base)',
+              color: step >= s.num ? '#FFFFFF' : 'var(--text-muted)',
+              border: step < s.num ? '1px solid var(--border-default)' : 'none',
             }}>
               {step > s.num ? '✓' : s.num}
             </span>
@@ -194,370 +293,418 @@ export default function ReportIncidentPage() {
             }}>
               {s.label}
             </span>
-            {idx < steps.length - 1 && (
-              <span style={{ color: 'var(--border-strong)', margin: '0 0.5rem', fontSize: '0.75rem' }}>›</span>
+            {idx < STEPS.length - 1 && (
+              <span style={{ color: 'var(--border-default)', margin: '0 0.25rem', fontSize: '0.75rem' }}>›</span>
             )}
           </div>
         ))}
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
-        <div className="card">
-          {/* ─── Step 1: Category ─── */}
-          {step === 1 && (
-            <div>
-              <div style={{ marginBottom: '1.25rem' }}>
-                <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Select Primary Threat Category
-                </h2>
-                <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginTop: '0.125rem' }}>
-                  Select the closest matching classification to initialize appropriate response playbooks.
-                </p>
-              </div>
+        {/* ─── STEP 1: What happened? ─── */}
+        {step === 1 && (
+          <div className="card">
+            <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
+              Step 1: What happened?
+            </h2>
+            <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
+              Choose the situation that best matches what you are experiencing.
+            </p>
 
-              {errors.category && (
-                <Alert variant="danger" icon={<AlertCircle size={14} />} style={{ marginBottom: '1rem' }}>
-                  Please select an incident category.
-                </Alert>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '0.75rem' }}>
-                {CATEGORIES.map((cat) => {
-                  const Icon = cat.icon;
-                  const isSelected = category === cat.value;
-                  return (
-                    <label
-                      key={cat.value}
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        padding: '1rem',
-                        borderRadius: 'var(--radius-sm)',
-                        cursor: 'pointer',
-                        border: `1px solid ${isSelected ? 'var(--color-accent)' : 'var(--border-default)'}`,
-                        background: isSelected ? 'var(--color-accent-subtle)' : 'var(--bg-surface)',
-                        transition: 'all var(--transition-fast)',
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        value={cat.value}
-                        {...register('category', { required: true })}
-                        style={{ display: 'none' }}
-                      />
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                        <div style={{
-                          width: 28,
-                          height: 28,
-                          borderRadius: 'var(--radius-xs)',
-                          background: isSelected ? 'var(--color-accent)' : 'var(--bg-hover)',
-                          color: isSelected ? '#FFFFFF' : 'var(--text-secondary)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}>
-                          <Icon size={14} />
-                        </div>
-                        {isSelected && (
-                          <span style={{ fontSize: '0.6875rem', fontWeight: 600, color: 'var(--color-accent)' }}>Selected</span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: '0.875rem', fontWeight: 600, color: isSelected ? 'var(--color-accent)' : 'var(--text-primary)' }}>
-                        {cat.label}
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem', lineHeight: 1.4 }}>
-                        {cat.desc}
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* ─── Step 2: Details ─── */}
-          {step === 2 && (
-            <div>
-              <div style={{ marginBottom: '1.25rem' }}>
-                <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Incident Description & Indicators
-                </h2>
-                <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginTop: '0.125rem' }}>
-                  Provide specific text, observed URLs, email addresses, or system names. The ML Copilot parses these for genuine evidence indicators.
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <div className="form-group">
-                  <label htmlFor="incident-title" className="form-label">
-                    Incident Title <span style={{ color: 'var(--color-critical)' }}>*</span>
-                  </label>
-                  <input
-                    id="incident-title"
-                    type="text"
-                    className="form-input"
-                    placeholder="e.g. Lookalike campus portal link in urgent MFA reset email"
-                    {...register('title', {
-                      required: 'Title is required',
-                      minLength: { value: 8, message: 'Please provide a more descriptive title (8+ characters)' },
-                    })}
-                  />
-                  {errors.title && <span className="form-error">{errors.title.message}</span>}
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="incident-description" className="form-label">
-                    Detailed Account / Observed Text <span style={{ color: 'var(--color-critical)' }}>*</span>
-                  </label>
-                  <textarea
-                    id="incident-description"
-                    className="form-textarea"
-                    placeholder="Describe exactly what happened, copy suspicious messages or error dialogs, mention affected computers or systems…"
-                    rows={5}
-                    {...register('description', {
-                      required: 'Description is required',
-                      minLength: { value: 20, message: 'Please provide at least 20 characters for meaningful analysis' },
-                    })}
-                  />
-                  {errors.description && <span className="form-error">{errors.description.message}</span>}
-                  <span className="form-hint">Do not enter personal passwords or secret tokens.</span>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
-                  <div className="form-group">
-                    <label htmlFor="suspicious-url" className="form-label">Suspicious Link / URL (if any)</label>
-                    <input
-                      id="suspicious-url"
-                      type="text"
-                      className="form-input"
-                      placeholder="https://verify-login.xyz/portal"
-                      {...register('suspiciousUrl')}
-                    />
-                    <span className="form-hint">Lexically analyzed in isolation; never visited by server.</span>
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="suspicious-sender" className="form-label">Suspicious Sender Email or Contact</label>
-                    <input
-                      id="suspicious-sender"
-                      type="text"
-                      className="form-input"
-                      placeholder="e.g. security@portal-update.top"
-                      {...register('suspiciousSender')}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ─── Step 3: Evidence Files ─── */}
-          {step === 3 && (
-            <div>
-              <div style={{ marginBottom: '1.25rem' }}>
-                <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Attach Evidence Artifacts (Optional)
-                </h2>
-                <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginTop: '0.125rem' }}>
-                  Upload email exports (.eml), screenshot captures (.png, .jpg), or log files (.txt).
-                </p>
-              </div>
-
-              {/* Drag and Drop Box */}
-              <div
-                style={{
-                  border: `1.5px dashed ${dragging ? 'var(--color-accent)' : 'var(--border-strong)'}`,
-                  background: dragging ? 'var(--color-accent-subtle)' : 'var(--bg-hover)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: '2.5rem 1.5rem',
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                  transition: 'all var(--transition-fast)',
-                }}
-                onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={onDrop}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Upload size={24} style={{ color: 'var(--color-accent)', margin: '0 auto 0.5rem' }} />
-                <div style={{ fontSize: '0.875rem', fontWeight: 500, color: 'var(--text-primary)' }}>
-                  Click to select files or drop them here
-                </div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                  Supports PNG, JPG, PDF, TXT, CSV, EML · Up to 5 files · 10 MB per file
-                </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.csv,.eml"
-                  style={{ display: 'none' }}
-                  onChange={(e) => addFiles(e.target.files)}
-                />
-              </div>
-
-              {fileErrors.length > 0 && (
-                <div style={{ marginTop: '0.75rem' }}>
-                  {fileErrors.map((err, i) => (
-                    <Alert key={i} variant="danger" icon={<AlertCircle size={14} />}>{err}</Alert>
-                  ))}
-                </div>
-              )}
-
-              {files.length > 0 && (
-                <div style={{ marginTop: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Attached files:</span>
-                  {files.map((f, i) => (
-                    <div
-                      key={i}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '0.5rem 0.75rem',
-                        background: 'var(--bg-surface)',
-                        border: '1px solid var(--border-default)',
-                        borderRadius: 'var(--radius-sm)',
-                        fontSize: '0.8125rem',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', overflow: 'hidden' }}>
-                        <FileText size={14} style={{ color: 'var(--color-accent)', flexShrink: 0 }} />
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>({formatBytes(f.size)})</span>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
-                        aria-label="Remove file"
-                        style={{ padding: '0.25rem' }}
-                      >
-                        <X size={14} />
-                      </button>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '0.875rem' }}>
+              {WHAT_HAPPENED_OPTIONS.map((opt) => {
+                const isSelected = selectedOptionId === opt.id;
+                const Icon = opt.icon;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => selectWhatHappened(opt)}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      padding: '1rem',
+                      borderRadius: 'var(--radius-md)',
+                      border: isSelected ? '2px solid var(--color-primary)' : '1px solid var(--border-default)',
+                      background: isSelected ? 'var(--bg-surface)' : 'var(--bg-card)',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 'var(--radius-sm)',
+                      background: isSelected ? 'var(--color-primary)' : 'var(--bg-base)',
+                      color: isSelected ? '#FFFFFF' : 'var(--color-primary)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginBottom: '0.75rem',
+                    }}>
+                      <Icon size={18} />
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ─── Step 4: Review & Submit ─── */}
-          {step === 4 && (
-            <div>
-              <div style={{ marginBottom: '1.25rem' }}>
-                <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Confirm Incident Submission
-                </h2>
-                <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginTop: '0.125rem' }}>
-                  Please review summary details before dispatching to the triage pipeline.
-                </p>
-              </div>
-
-              <div style={{
-                background: 'var(--bg-hover)',
-                border: '1px solid var(--border-default)',
-                borderRadius: 'var(--radius-md)',
-                padding: '1.25rem',
-                marginBottom: '1.25rem',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: '1rem',
-              }}>
-                <div>
-                  <div style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Category</div>
-                  <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '0.2rem' }}>
-                    {CATEGORIES.find((c) => c.value === watch('category'))?.label ?? 'General'}
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Title</div>
-                  <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '0.2rem' }}>
-                    {watch('title') || '—'}
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Suspicious URL</div>
-                  <div style={{ fontSize: '0.8125rem', color: 'var(--text-primary)', marginTop: '0.2rem', fontFamily: 'var(--font-mono)' }}>
-                    {watch('suspiciousUrl') || 'None provided'}
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--text-muted)' }}>Evidence Files</div>
-                  <div style={{ fontSize: '0.8125rem', color: 'var(--text-primary)', marginTop: '0.2rem' }}>
-                    {files.length > 0 ? `${files.length} attached file(s)` : 'None'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Consent acknowledgment */}
-              <label style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '0.75rem',
-                padding: '0.875rem',
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-default)',
-                borderRadius: 'var(--radius-sm)',
-                cursor: 'pointer',
-              }}>
-                <input
-                  type="checkbox"
-                  {...register('consentGiven', { required: true })}
-                  style={{ marginTop: 2 }}
-                  id="consent-checkbox"
-                />
-                <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                  I confirm this report represents an observed cyber incident and contains no plaintext secret keys or passwords.
-                  Data submitted will be analyzed by the automated triage copilot and SOC analysts.
-                </span>
-              </label>
-
-              {apiError && (
-                <Alert variant="danger" icon={<AlertCircle size={14} />} style={{ marginTop: '1rem' }}>
-                  {apiError}
-                </Alert>
-              )}
-            </div>
-          )}
-
-          {/* Action buttons */}
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginTop: '1.5rem',
-            paddingTop: '1rem',
-            borderTop: '1px solid var(--border-subtle)',
-          }}>
-            <div>
-              {step > 1 ? (
-                <Button variant="secondary" size="sm" type="button" onClick={() => setStep((s) => s - 1)}>
-                  <ArrowLeft size={14} /> Back
-                </Button>
-              ) : (
-                <Button variant="ghost" size="sm" type="button" onClick={() => navigate('/incidents')}>
-                  Cancel
-                </Button>
-              )}
+                    <span style={{ fontSize: '0.9375rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
+                      {opt.label}
+                    </span>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                      {opt.example}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
-            <div>
-              {step < 4 ? (
-                <Button type="button" size="sm" onClick={goNext} id={`report-step-${step}-next`}>
-                  Next Step <ChevronRight size={14} />
-                </Button>
-              ) : (
-                <Button type="submit" size="sm" loading={submitting} disabled={submitting} id="report-submit-btn">
-                  <Shield size={14} /> {submitting ? 'Submitting Case…' : 'Submit Incident Report'}
-                </Button>
-              )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--border-subtle)' }}>
+              <Button type="button" onClick={goNext}>
+                Continue to Details <ChevronRight size={14} />
+              </Button>
             </div>
           </div>
-        </div>
+        )}
+
+        {/* ─── STEP 2: Tell us what happened ─── */}
+        {step === 2 && (
+          <div className="card">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
+              <span style={{ fontSize: '0.75rem', fontWeight: 600, textTransform: 'uppercase', color: 'var(--color-primary)', background: 'rgba(59, 130, 246, 0.1)', padding: '0.2rem 0.5rem', borderRadius: 'var(--radius-sm)' }}>
+                {selectedOption.label}
+              </span>
+            </div>
+            <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
+              Step 2: Tell us what happened
+            </h2>
+            <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
+              Use your own words. The more clear you are, the faster we can protect you and others.
+            </p>
+
+            {/* Critical Safety Notice */}
+            <div style={{
+              background: 'rgba(245, 166, 35, 0.1)',
+              border: '1px solid rgba(245, 166, 35, 0.3)',
+              borderRadius: 'var(--radius-md)',
+              padding: '0.875rem 1rem',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '0.75rem',
+              marginBottom: '1.25rem',
+            }}>
+              <ShieldAlert size={18} style={{ color: 'var(--color-warning)', flexShrink: 0, marginTop: '2px' }} />
+              <div>
+                <strong style={{ fontSize: '0.8125rem', color: 'var(--text-primary)', display: 'block', marginBottom: '0.125rem' }}>
+                  Safety Rule: Never enter your real passwords or OTPs
+                </strong>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                  CyberShield will never ask you for your private passwords, PINs, or bank card credentials. Do not write them in this form.
+                </span>
+              </div>
+            </div>
+
+            {/* Title field */}
+            <div className="form-group">
+              <label htmlFor="inc-title" className="form-label">
+                Give your report a short title <span style={{ color: 'var(--color-danger)' }}>*</span>
+              </label>
+              <input
+                id="inc-title"
+                type="text"
+                className="form-input"
+                placeholder="e.g. Received fake package delivery SMS with link"
+                {...register('title', {
+                  required: 'Please provide a short title for this report',
+                  minLength: { value: 5, message: 'Please write at least 5 characters' },
+                })}
+              />
+              {errors.title && <span className="form-error">{errors.title.message}</span>}
+            </div>
+
+            {/* Description field */}
+            <div className="form-group">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label htmlFor="inc-desc" className="form-label">
+                  What happened? Describe the situation <span style={{ color: 'var(--color-danger)' }}>*</span>
+                </label>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Simple examples below</span>
+              </div>
+              <textarea
+                id="inc-desc"
+                className="form-input"
+                rows={5}
+                placeholder="Example: I received an email claiming to be IT Support asking me to verify my university account. I clicked the link and it asked for my password. I closed the tab and didn't type anything."
+                {...register('description', {
+                  required: 'Please describe what happened',
+                  minLength: { value: 15, message: 'Please write a few more details (at least 15 characters)' },
+                })}
+              />
+              {errors.description && <span className="form-error">{errors.description.message}</span>}
+            </div>
+
+            {/* Optional URL or Sender */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="form-group">
+                <label htmlFor="inc-sender" className="form-label">
+                  Sender Email or Phone Number (Optional)
+                </label>
+                <input
+                  id="inc-sender"
+                  type="text"
+                  className="form-input"
+                  placeholder="e.g. +1 (555) 019-2831 or support@univ-alert.xyz"
+                  {...register('suspiciousSender')}
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="inc-url" className="form-label">
+                  Suspicious Website Link (Optional)
+                </label>
+                <input
+                  id="inc-url"
+                  type="text"
+                  className="form-input"
+                  placeholder="e.g. https://login-portal.univ-verify.xyz"
+                  {...register('suspiciousUrl')}
+                />
+              </div>
+            </div>
+
+            {/* Action buttons */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--border-subtle)' }}>
+              <Button type="button" variant="secondary" onClick={() => setStep(1)}>
+                <ArrowLeft size={14} /> Back
+              </Button>
+              <Button type="button" onClick={goNext}>
+                Continue to Evidence <ChevronRight size={14} />
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* ─── STEP 3: Add evidence ─── */}
+        {step === 3 && (
+          <div className="card">
+            <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
+              Step 3: Add evidence (Optional)
+            </h2>
+            <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
+              Adding screenshots of the message, email header, or strange popup helps our security team investigate much faster.
+            </p>
+
+            <div
+              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={onDrop}
+              onClick={() => fileInputRef.current?.click()}
+              style={{
+                border: dragging ? '2px dashed var(--color-primary)' : '2px dashed var(--border-default)',
+                borderRadius: 'var(--radius-md)',
+                padding: '2.5rem 1.5rem',
+                textAlign: 'center',
+                background: dragging ? 'var(--bg-surface)' : 'var(--bg-base)',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".png,.jpg,.jpeg,.pdf,.txt"
+                onChange={(e) => addFiles(e.target.files)}
+                style={{ display: 'none' }}
+              />
+              <div style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 0.75rem', color: 'var(--color-primary)' }}>
+                <Upload size={20} />
+              </div>
+              <p style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
+                Click to browse or drop screenshots here
+              </p>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                Supports PNG, JPG, PDF up to 10 MB each (Max 5 files)
+              </p>
+            </div>
+
+            {/* File Errors */}
+            {fileErrors.length > 0 && (
+              <div style={{ marginTop: '0.75rem' }}>
+                {fileErrors.map((err, i) => (
+                  <p key={i} style={{ color: 'var(--color-danger)', fontSize: '0.75rem' }}>{err}</p>
+                ))}
+              </div>
+            )}
+
+            {/* Attached Files List */}
+            {files.length > 0 && (
+              <div style={{ marginTop: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                  Attached Files ({files.length}):
+                </span>
+                {files.map((file, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0.5rem 0.75rem',
+                      background: 'var(--bg-base)',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-default)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <FileText size={16} style={{ color: 'var(--color-primary)' }} />
+                      <span style={{ fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-primary)' }}>
+                        {file.name}
+                      </span>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        ({formatBytes(file.size)})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); removeFile(i); }}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Action buttons */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--border-subtle)' }}>
+              <Button type="button" variant="secondary" onClick={() => setStep(2)}>
+                <ArrowLeft size={14} /> Back
+              </Button>
+              <Button type="button" onClick={goNext}>
+                Review & Confirm <ChevronRight size={14} />
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* ─── STEP 4: Review and submit ─── */}
+        {step === 4 && (
+          <div className="card">
+            <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
+              Step 4: Review and submit your report
+            </h2>
+            <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
+              Please review the summary before sending. You will receive immediate step-by-step guidance right after submission.
+            </p>
+
+            {/* Summary Cards */}
+            <div style={{ background: 'var(--bg-base)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.25rem' }}>
+              <div>
+                <span style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  What Happened:
+                </span>
+                <p style={{ fontSize: '0.9375rem', fontWeight: 600, color: 'var(--text-primary)', margin: '0.125rem 0 0' }}>
+                  {selectedOption.label}
+                </p>
+              </div>
+
+              <div>
+                <span style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  Report Title:
+                </span>
+                <p style={{ fontSize: '0.875rem', color: 'var(--text-primary)', margin: '0.125rem 0 0' }}>
+                  {watch('title')}
+                </p>
+              </div>
+
+              <div>
+                <span style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  Description:
+                </span>
+                <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', margin: '0.125rem 0 0', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+                  {watch('description')}
+                </p>
+              </div>
+
+              {(watch('suspiciousUrl') || watch('suspiciousSender')) && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', paddingTop: '0.5rem', borderTop: '1px solid var(--border-subtle)' }}>
+                  {watch('suspiciousSender') && (
+                    <div>
+                      <span style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>Sender:</span>
+                      <p style={{ fontSize: '0.8125rem', color: 'var(--text-primary)', margin: '0.125rem 0 0' }}>{watch('suspiciousSender')}</p>
+                    </div>
+                  )}
+                  {watch('suspiciousUrl') && (
+                    <div>
+                      <span style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>Link / URL:</span>
+                      <p style={{ fontSize: '0.8125rem', color: 'var(--text-primary)', margin: '0.125rem 0 0' }}>{watch('suspiciousUrl')}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <span style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>Evidence Files:</span>
+                <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', margin: '0.125rem 0 0' }}>
+                  {files.length > 0 ? `${files.length} file(s) attached` : 'No files attached'}
+                </p>
+              </div>
+            </div>
+
+            {/* What happens next explanation */}
+            <div style={{
+              background: 'rgba(59, 130, 246, 0.08)',
+              border: '1px solid rgba(59, 130, 246, 0.25)',
+              borderRadius: 'var(--radius-md)',
+              padding: '1rem',
+              marginBottom: '1.25rem',
+            }}>
+              <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-primary)', display: 'block', marginBottom: '0.375rem' }}>
+                What happens after you submit?
+              </span>
+              <ul style={{ paddingLeft: '1.25rem', fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                <li>Our automated assistant will analyze the report and give you instant safety steps.</li>
+                <li>The report is safely stored and queued for review by the campus security team.</li>
+                <li>You can track the progress of this report anytime under "My Reports".</li>
+              </ul>
+            </div>
+
+            {/* Consent confirmation */}
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.625rem', cursor: 'pointer', marginBottom: '1.25rem' }}>
+              <input
+                type="checkbox"
+                {...register('consentGiven')}
+                style={{ marginTop: '2px' }}
+              />
+              <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                I confirm that the information provided is accurate to the best of my knowledge and can be used by the security team to investigate this issue.
+              </span>
+            </label>
+
+            {apiError && (
+              <Alert variant="danger" icon={<AlertCircle size={15} />} style={{ marginBottom: '1rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '1rem', flexWrap: 'wrap' }}>
+                  <span>{apiError}</span>
+                  {(apiError.toLowerCase().includes('session') || apiError.toLowerCase().includes('token') || apiError.toLowerCase().includes('auth')) && (
+                    <Button size="sm" variant="secondary" onClick={() => navigate('/login')}>
+                      Sign In Again
+                    </Button>
+                  )}
+                </div>
+              </Alert>
+            )}
+
+            {/* Action buttons */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '1rem', borderTop: '1px solid var(--border-subtle)' }}>
+              <Button type="button" variant="secondary" onClick={() => setStep(3)}>
+                <ArrowLeft size={14} /> Back
+              </Button>
+              <Button type="submit" loading={submitting} disabled={submitting}>
+                <FileCheck2 size={15} /> {submitting ? 'Submitting Report…' : 'Submit Security Report'}
+              </Button>
+            </div>
+          </div>
+        )}
       </form>
     </div>
   );

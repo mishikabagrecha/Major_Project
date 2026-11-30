@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Shield, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Button, Alert, ThemeToggle } from '@/components/ui';
@@ -9,7 +9,9 @@ import type { LoginCredentials } from '@/types';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { setAuth } = useAuthStore();
+  const isSessionExpired = (location.state as any)?.reason === 'expired';
   const [showPassword, setShowPassword] = useState(false);
   const [apiError, setApiError] = useState('');
   const [success, setSuccess] = useState(false);
@@ -68,6 +70,11 @@ export default function LoginPage() {
         </div>
 
         <div className="card">
+          {isSessionExpired && !apiError && !success && (
+            <Alert variant="warning" icon={<AlertCircle size={15} />} style={{ marginBottom: '1rem' }}>
+              Your session has expired. Please sign in to continue.
+            </Alert>
+          )}
           {success && (
             <Alert variant="success" icon={<CheckCircle size={15} />} style={{ marginBottom: '1rem' }}>
               Authenticated. Loading security workspace…

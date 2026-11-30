@@ -94,6 +94,9 @@ class AnalysisResponse(BaseModel):
     analyzed_at: datetime
     model_version: str
     recommendations: List[RecommendationResponse] = []
+    follow_up_questions: List[str] = []
+    is_rule_based_fallback: bool = False
+    safe_guidance_notice: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -206,6 +209,9 @@ class MetricStats(BaseModel):
     in_review: int
     resolved: int
     critical: int
+    open_incidents: Optional[int] = None
+    high_critical: Optional[int] = None
+    unassigned: Optional[int] = None
 
 
 class CategoryCount(BaseModel):
@@ -215,6 +221,11 @@ class CategoryCount(BaseModel):
 
 class StatusCount(BaseModel):
     status: str
+    count: int
+
+
+class SeverityCount(BaseModel):
+    severity: str
     count: int
 
 
@@ -231,5 +242,7 @@ class DashboardSummary(BaseModel):
     metrics: MetricStats
     category_distribution: List[CategoryCount]
     status_breakdown: List[StatusCount]
+    severity_distribution: List[SeverityCount] = []
     recent_incidents: List[IncidentListItem]
     activity_timeline: List[ActivityEvent]
+

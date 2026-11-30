@@ -190,7 +190,51 @@ async def get_current_user_profile(
     )
 
 
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh_token(
+    response: Response,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Refreshes the current active access token and returns a fresh signed token."""
+    expires_delta = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    token = create_access_token(
+        subject=str(current_user.id),
+        role=current_user.role,
+        email=current_user.email,
+        expires_delta=expires_delta
+    )
+
+    # Update secure HttpOnly cookie
+    response.set_cookie(
+        key="access_token",
+        value=token,
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        httponly=True,
+        samesite="lax",
+        secure=False,
+    )
+
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        user=UserResponse(
+            id=str(current_user.id),
+            email=current_user.email,
+            full_name=current_user.full_name,
+            role=current_user.role,
+            department=current_user.department,
+            avatar_url=current_user.avatar_url,
+            is_active=current_user.is_active,
+            created_at=current_user.created_at,
+        )
+    )
+
+
 @router.post("/logout")
 async def logout(response: Response):
     response.delete_cookie(key="access_token")
     return {"message": "Logged out successfully", "status": "ok"}
+

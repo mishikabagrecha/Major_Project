@@ -48,9 +48,14 @@ def create_access_token(
 
 
 def decode_access_token(token: str) -> Optional[dict]:
-    """Decodes and validates a JWT token."""
+    """Decodes and validates a JWT token with clock skew leeway."""
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        payload = jwt.decode(
+            token, 
+            settings.SECRET_KEY, 
+            algorithms=[settings.ALGORITHM],
+            options={"leeway": 60}
+        )
         return payload
     except JWTError:
         return None

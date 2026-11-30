@@ -81,11 +81,13 @@ export interface Incident {
   status: IncidentStatus;
   priority: IncidentPriority;
   reportedBy: string; // user id
+  reporterName?: string;
   reportedAt: string;
   updatedAt: string;
   incidentDate?: string;
   suspiciousUrl?: string;
   suspiciousSender?: string;
+  affectedSystems?: string;
   evidence: EvidenceMetadata[];
   analystId?: string;
   analystNotes?: string;
@@ -143,6 +145,11 @@ export interface IncidentAnalysis {
   analystReviewStatus: 'pending' | 'in_progress' | 'reviewed';
   analystComment?: string;
   generatedAt: string;
+  threatCategoryTitle?: string;
+  followUpQuestions?: string[];
+  isRuleBasedFallback?: boolean;
+  safeGuidanceNotice?: string;
+  modelVersion?: string;
   /** Clearly marks demo-generated results */
   isDemoData: boolean;
 }
@@ -175,6 +182,9 @@ export interface DashboardSummary {
   openIncidents: number;
   resolvedReports: number;
   highPriorityReports: number;
+  unassignedReports?: number;
+  criticalHighCount?: number;
+  severityDistribution?: Array<{ severity: string; count: number }>;
   categoryDistribution: Array<{ category: IncidentCategory; count: number }>;
   statusBreakdown: Array<{ status: IncidentStatus; count: number }>;
   recentIncidents: Incident[];

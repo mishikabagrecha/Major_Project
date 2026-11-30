@@ -24,7 +24,7 @@ def evaluate_severity_and_uncertainty(
 
     # 1. Evaluate Insufficient Evidence
     is_insufficient = False
-    if text_len < 25 or confidence_score < 0.40:
+    if text_len < 25 or (confidence_score < 0.35 and not indicators):
         is_insufficient = True
         missing_info.append("Detailed description of incident circumstances (input was fewer than 25 characters or highly ambiguous).")
         missing_info.append("Specific indicators such as exact sender addresses, URLs, or error messages.")
@@ -59,24 +59,48 @@ def evaluate_severity_and_uncertainty(
         missing_info.append("Identity provider audit logs (IP, timestamp, user-agent, MFA device ID).")
         missing_info.append("Active session revocation status across connected devices.")
 
+    elif predicted_category == "credential_theft":
+        missing_info.append("Target service identity (which bank, email, or institutional account was targeted).")
+        missing_info.append("Status of emergency password reset and account freeze with institution.")
+
+    elif predicted_category == "account_compromise":
+        missing_info.append("Audit of active device logins, forwarding rules, and connected third-party apps.")
+        missing_info.append("Confirmation of whether recovery email or phone number was altered.")
+
+    elif predicted_category == "data_exposure":
+        missing_info.append("Classification of exposed data (e.g. public, confidential PII, passwords, financial records).")
+        missing_info.append("Revocation confirmation of public cloud link permissions.")
+
+    elif predicted_category == "suspicious_link":
+        missing_info.append("Whether destination webpage was visited and if credentials were submitted.")
+
+    # Device cleanliness check warning
+    if any(q in lower_text for q in ("device clean", "device safe", "computer clean", "is it clean", "am i safe")):
+        missing_info.append(
+            "Telemetry limitation: Automated analysis cannot certify an endpoint is completely clean or uncompromised without deep endpoint telemetry (EDR) or forensic disk imaging."
+        )
+
     # 3. Determine Operational Severity based on Observable Indicators
     has_critical_indicator = any(ind.get("severity") == "critical" for ind in indicators)
     has_high_indicator = any(ind.get("severity") == "high" for ind in indicators)
 
     if has_critical_indicator:
         severity = "critical"
-        rationale = "Critical indicators observed (e.g. active ransomware encryption, credential dumper execution, or executable payload)."
-    elif predicted_category in ("malware", "financial_fraud") and has_high_indicator:
+        rationale = "Critical indicators observed (e.g. active ransomware encryption, shared OTP/credentials, or credential dumper execution)."
+    elif predicted_category in ("malware", "financial_fraud", "credential_theft") and has_high_indicator:
         severity = "high"
         rationale = f"Elevated threat indicators identified in {predicted_category.replace('_', ' ')} incident with potential immediate financial or system disruption."
-    elif predicted_category == "unauthorized_access":
-        if "impossible travel" in lower_text or "foreign" in lower_text:
+    elif predicted_category == "data_exposure":
+        severity = "high" if has_high_indicator else "medium"
+        rationale = "Unrestricted data exposure poses immediate compliance and confidentiality risks."
+    elif predicted_category in ("unauthorized_access", "account_compromise"):
+        if "impossible travel" in lower_text or "foreign" in lower_text or "locked out" in lower_text:
             severity = "high"
-            rationale = "Geographical anomaly indicates active credential compromise and unauthorized access."
+            rationale = "Anomalous authentication or lockout indicates active credential compromise."
         else:
             severity = "medium"
             rationale = "Anomalous authentication pattern reported; containment required pending session review."
-    elif predicted_category == "phishing":
+    elif predicted_category in ("phishing", "suspicious_link"):
         if any(ind.get("type") == "url" for ind in indicators):
             severity = "high"
             rationale = "Deceptive phishing link embedded in communication posing immediate risk of credential capture."

@@ -1,5 +1,5 @@
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuthStore } from '@/store/authStore';
+import { useAuthStore, isTokenExpired } from '@/store/authStore';
 import type { UserRole } from '@/types';
 
 interface ProtectedRouteProps {
@@ -8,11 +8,14 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) {
-  const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated, user, token, logout } = useAuthStore();
   const location = useLocation();
 
-  if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+  if (!isAuthenticated || !token || isTokenExpired(token)) {
+    if (isAuthenticated || token) {
+      logout();
+    }
+    return <Navigate to="/login" state={{ from: location, reason: 'expired' }} replace />;
   }
 
   if (requiredRole) {

@@ -60,8 +60,27 @@ class CyberIncidentCopilotPipeline:
         # 2. NLP Classification & Confidence
         predicted_category = "other"
         confidence = 0.50
+        is_rule_based = False
+        lower_cleaned = cleaned.lower()
 
-        if len(cleaned) < 20:
+        # Specific scenario heuristic overrides
+        if any(k in lower_cleaned for k in ("shared otp", "gave otp", "asked for otp", "otp code", "one-time password", "verification code", "shared password", "gave password")):
+            predicted_category = "credential_theft"
+            confidence = 0.90
+            is_rule_based = True
+        elif any(k in lower_cleaned for k in ("public drive", "public link", "data leak", "data exposure", "student records exposed", "ssn exposed")):
+            predicted_category = "data_exposure"
+            confidence = 0.88
+            is_rule_based = True
+        elif any(k in lower_cleaned for k in ("locked out", "account hacked", "hacked account", "account taken over", "unauthorized rule")):
+            predicted_category = "account_compromise"
+            confidence = 0.87
+            is_rule_based = True
+        elif any(k in lower_cleaned for k in ("suspicious link", "suspicious message", "smishing", "received sms", "whatsapp link")):
+            predicted_category = "suspicious_link"
+            confidence = 0.82
+            is_rule_based = True
+        elif len(cleaned) < 20:
             predicted_category = "other"
             confidence = 0.30
         elif self.model is not None:
@@ -72,12 +91,13 @@ class CyberIncidentCopilotPipeline:
                 predicted_category = classes[top_idx]
                 confidence = round(float(probs[top_idx]), 4)
             except Exception:
-                # If prediction fails, fall back to mapped user category
-                predicted_category = category if category in ("phishing", "malware", "unauthorized_access") else "other"
+                predicted_category = category if category in ("phishing", "malware", "unauthorized_access", "financial_fraud") else "other"
                 confidence = 0.65
+                is_rule_based = True
         else:
-            predicted_category = category if category in ("phishing", "malware", "unauthorized_access") else "other"
+            predicted_category = category if category in ("phishing", "malware", "unauthorized_access", "financial_fraud") else "other"
             confidence = 0.70
+            is_rule_based = True
 
         # 3. Severity & Uncertainty Policy
         severity_result = evaluate_severity_and_uncertainty(
@@ -95,10 +115,14 @@ class CyberIncidentCopilotPipeline:
 
         # 4. Human-Readable Category Title
         category_titles = {
-            "phishing": "Phishing & Credential Interception",
+            "phishing": "Phishing & Impersonation",
+            "credential_theft": "OTP & Credential Theft",
+            "account_compromise": "Account Compromise & Unauthorized Access",
             "financial_fraud": "Financial Fraud & Wire Redirection",
             "malware": "Malicious Software & System Compromise",
             "unauthorized_access": "Unauthorized Access & Account Takeover",
+            "data_exposure": "Data Exposure & Information Leak",
+            "suspicious_link": "Suspicious Links & Messages",
             "other": "General IT Inquiry / Operational Incident"
         }
         threat_title = category_titles.get(predicted_category, "Cybersecurity Incident")
@@ -133,6 +157,15 @@ class CyberIncidentCopilotPipeline:
             is_insufficient_evidence=is_insufficient
         )
 
+        # 7. Follow-Up Questions Tailored to Context
+        follow_ups = self._generate_follow_up_questions(predicted_category, description)
+
+        safe_guidance_notice = (
+            "Safety Advisory: Automated analysis provides preliminary risk triage. It cannot certify an endpoint is completely clean without dedicated forensic logs. Never share passwords or OTPs."
+        )
+
+        model_ver = "CyberShield-RuleBased-Fallback-v1.0" if is_rule_based else self.model_version
+
         return {
             "threat_level": operational_severity,
             "threat_category": threat_title,
@@ -141,9 +174,48 @@ class CyberIncidentCopilotPipeline:
             "explanation": explanation,
             "indicators": indicators,
             "recommendations": recommendations,
-            "model_version": self.model_version,
+            "follow_up_questions": follow_ups,
+            "is_rule_based_fallback": is_rule_based,
+            "safe_guidance_notice": safe_guidance_notice,
+            "model_version": model_ver,
             "analyzed_at": datetime.now(timezone.utc)
         }
+
+    def _generate_follow_up_questions(self, category: str, text: str) -> List[str]:
+        lower = text.lower()
+        questions = []
+        if category in ("phishing", "suspicious_link"):
+            if "clicked" not in lower and "opened" not in lower:
+                questions.append("Did you click on the link or open an attachment?")
+            if "entered" not in lower and "password" not in lower:
+                questions.append("Did the page ask for your password, phone number, or student ID?")
+            questions.append("Do you have the exact sender address or website URL?")
+        elif category == "credential_theft":
+            questions.append("Did you share a bank SMS OTP, 2FA code, or your account password?")
+            questions.append("Which bank, email, or institutional account was targeted?")
+            questions.append("Have you already changed your password or called your bank?")
+        elif category in ("account_compromise", "unauthorized_access"):
+            questions.append("Are you currently locked out of your account, or can you still sign in?")
+            questions.append("Did you receive an alert showing login from another city or country?")
+            questions.append("Were any new email forwarding rules or recovery phone numbers added?")
+        elif category == "financial_fraud":
+            questions.append("Has any money, wire transfer, or gift card code already been sent?")
+            questions.append("Which bank or payment app was involved?")
+            questions.append("Do you have a transaction reference number or payment receipt?")
+        elif category == "malware":
+            questions.append("Is your computer disconnected from Wi-Fi and Ethernet cables right now?")
+            questions.append("Do your files have strange extensions like .locked or .crypt?")
+            questions.append("Did you see a ransom note on your desktop?")
+        elif category == "data_exposure":
+            questions.append("What type of information was in the shared files (passwords, student IDs, personal records)?")
+            questions.append("Can you change the link permissions to 'Restricted' right now?")
+            questions.append("Was the link accessible to anyone on the public internet?")
+        else:
+            questions.append("What device and operating system are you currently using?")
+            questions.append("When did you first notice this suspicious behavior?")
+            questions.append("Did you receive any specific error message or popup notification?")
+
+        return questions[:3]
 
 
 # Global singleton instance

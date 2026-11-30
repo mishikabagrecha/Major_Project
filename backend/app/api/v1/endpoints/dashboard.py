@@ -8,7 +8,7 @@ from backend.app.db.session import get_db
 from backend.app.models.entities import User, Incident, StatusHistory, AuditLog
 from backend.app.schemas import (
     DashboardSummary, MetricStats, CategoryCount, StatusCount,
-    IncidentListItem, ActivityEvent
+    SeverityCount, IncidentListItem, ActivityEvent
 )
 from backend.app.api.deps import get_current_user
 
@@ -51,11 +51,32 @@ async def get_dashboard_summary(
         critical_q = critical_q.where(Incident.reporter_id == current_user.id)
     critical = (await db.execute(critical_q)).scalar_one() or 0
 
+    # Open Incidents (unresolved)
+    open_q = select(func.count(Incident.id)).where(Incident.status.notin_(["resolved", "closed"]))
+    if not is_analyst_or_admin:
+        open_q = open_q.where(Incident.reporter_id == current_user.id)
+    open_incidents = (await db.execute(open_q)).scalar_one() or 0
+
+    # Critical + High Incidents
+    high_crit_q = select(func.count(Incident.id)).where(Incident.severity.in_(["critical", "high"]))
+    if not is_analyst_or_admin:
+        high_crit_q = high_crit_q.where(Incident.reporter_id == current_user.id)
+    high_critical = (await db.execute(high_crit_q)).scalar_one() or 0
+
+    # Unassigned Reports (awaiting triage in submitted status)
+    unassigned_q = select(func.count(Incident.id)).where(Incident.status.in_(["submitted", "new"]))
+    if not is_analyst_or_admin:
+        unassigned_q = unassigned_q.where(Incident.reporter_id == current_user.id)
+    unassigned = (await db.execute(unassigned_q)).scalar_one() or 0
+
     metrics = MetricStats(
         total_incidents=total_incidents,
         in_review=in_review,
         resolved=resolved,
-        critical=critical
+        critical=critical,
+        open_incidents=open_incidents,
+        high_critical=high_critical,
+        unassigned=unassigned
     )
 
     # 2. Category Distribution
@@ -72,12 +93,19 @@ async def get_dashboard_summary(
     stat_res = await db.execute(stat_q)
     status_breakdown = [StatusCount(status=row[0], count=row[1]) for row in stat_res.all()]
 
-    # 4. Recent Incidents (up to 5)
+    # 4. Severity Distribution
+    sev_q = select(Incident.severity, func.count(Incident.id)).group_by(Incident.severity)
+    if not is_analyst_or_admin:
+        sev_q = sev_q.where(Incident.reporter_id == current_user.id)
+    sev_res = await db.execute(sev_q)
+    severity_distribution = [SeverityCount(severity=row[0], count=row[1]) for row in sev_res.all()]
+
+    # 5. Recent / Recently Updated Incidents
     recent_q = base_query.options(
         selectinload(Incident.reporter),
         selectinload(Incident.evidence_files),
         selectinload(Incident.analysis),
-    ).order_by(desc(Incident.reported_at)).limit(5)
+    ).order_by(desc(func.coalesce(Incident.updated_at, Incident.reported_at))).limit(10)
     recent_res = await db.execute(recent_q)
     recent_rows = recent_res.scalars().all()
 
@@ -101,12 +129,12 @@ async def get_dashboard_summary(
         for inc in recent_rows
     ]
 
-    # 5. Activity Timeline
+    # 6. Activity Timeline
     activity_timeline = []
     # Status history events
     hist_q = select(StatusHistory).options(
         selectinload(StatusHistory.incident)
-    ).order_by(desc(StatusHistory.changed_at)).limit(8)
+    ).order_by(desc(StatusHistory.changed_at)).limit(10)
     hist_res = await db.execute(hist_q)
     hist_items = hist_res.scalars().all()
 
@@ -130,12 +158,13 @@ async def get_dashboard_summary(
 
     # Sort activity by timestamp desc
     activity_timeline.sort(key=lambda x: x.timestamp, reverse=True)
-    activity_timeline = activity_timeline[:6]
+    activity_timeline = activity_timeline[:8]
 
     return DashboardSummary(
         metrics=metrics,
         category_distribution=category_distribution,
         status_breakdown=status_breakdown,
+        severity_distribution=severity_distribution,
         recent_incidents=recent_incidents,
         activity_timeline=activity_timeline
     )

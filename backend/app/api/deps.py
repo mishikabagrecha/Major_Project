@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Optional
 from fastapi import Depends, HTTPException, status, Request
@@ -7,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.core.security import decode_access_token
 from backend.app.db.session import get_db
 from backend.app.models.entities import User
+
+logger = logging.getLogger("cybershield.auth")
 
 # Optional bearer scheme allows both cookie and header authentication
 security_scheme = HTTPBearer(auto_error=False)
@@ -28,6 +31,7 @@ async def get_current_user(
         token = request.cookies.get("access_token")
 
     if not token:
+        logger.warning(f"Unauthenticated request to {request.url.path}: No token in header or cookie")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication token is missing",
@@ -36,6 +40,7 @@ async def get_current_user(
 
     payload = decode_access_token(token)
     if not payload or "sub" not in payload:
+        logger.warning(f"Invalid or expired token for request to {request.url.path}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication token",

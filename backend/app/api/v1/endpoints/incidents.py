@@ -3,6 +3,7 @@ import uuid
 from datetime import datetime, timezone
 import hashlib
 from typing import Optional, List
+from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File, Form, Request
 from sqlalchemy import select, func, or_, desc, asc
 from sqlalchemy.orm import selectinload
@@ -327,6 +328,7 @@ async def get_incident(
 
 
 @router.patch("/{incident_id}/status", response_model=IncidentListItem)
+@router.put("/{incident_id}/status", response_model=IncidentListItem)
 async def update_incident_status(
     incident_id: str,
     data: IncidentStatusUpdate,
@@ -398,12 +400,104 @@ async def update_incident_status(
     )
 
 
+class IncidentEscalateRequest(BaseModel):
+    comment: Optional[str] = "Urgent security escalation requested via AI Incident Copilot"
+
+
+@router.post("/{incident_id}/escalate", response_model=IncidentListItem)
+async def escalate_incident(
+    incident_id: str,
+    request: Request,
+    data: Optional[IncidentEscalateRequest] = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    try:
+        u_id = uuid.UUID(incident_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid incident UUID format")
+
+    stmt = select(Incident).options(
+        selectinload(Incident.reporter),
+        selectinload(Incident.evidence_files),
+        selectinload(Incident.analysis),
+    ).where(Incident.id == u_id)
+    result = await db.execute(stmt)
+    inc = result.scalar_one_or_none()
+
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    if current_user.role not in ("analyst", "admin") and inc.reporter_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to escalate this incident")
+
+    old_status = inc.status
+    inc.status = "action_required"
+    if inc.severity in ("low", "medium"):
+        inc.severity = "high"
+    now = datetime.now(timezone.utc)
+    inc.updated_at = now
+
+    escalation_reason = (data.comment if data and data.comment else "").strip() or "Urgent security escalation requested via AI Copilot"
+
+    hist = StatusHistory(
+        id=uuid.uuid4(),
+        incident_id=inc.id,
+        old_status=old_status,
+        new_status="action_required",
+        changed_by_id=current_user.id,
+        comment=f"Escalated to SOC security team: {escalation_reason}",
+        changed_at=now
+    )
+    db.add(hist)
+
+    escalate_note = AnalystNote(
+        id=uuid.uuid4(),
+        incident_id=inc.id,
+        author_id=current_user.id,
+        content=f"[EMERGENCY ESCALATION] {escalation_reason}",
+        is_internal=False,
+        created_at=now
+    )
+    db.add(escalate_note)
+
+    audit = AuditLog(
+        user_id=current_user.id,
+        action="INCIDENT_ESCALATED",
+        entity_type="Incident",
+        entity_id=str(inc.id),
+        ip_address=request.client.host if request.client else None,
+        details={"old_status": old_status, "new_status": "action_required", "reason": escalation_reason}
+    )
+    db.add(audit)
+
+    await db.commit()
+    await db.refresh(inc)
+
+    return IncidentListItem(
+        id=str(inc.id),
+        incident_number=inc.incident_number,
+        title=inc.title,
+        category=inc.category,
+        severity=inc.severity,
+        status=inc.status,
+        description=inc.description,
+        affected_systems=inc.affected_systems,
+        reporter_id=str(inc.reporter_id),
+        reporter_name=inc.reporter.full_name if inc.reporter else None,
+        reported_at=inc.reported_at,
+        updated_at=inc.updated_at,
+        evidence_count=len(inc.evidence_files) if inc.evidence_files else 0,
+        has_analysis=inc.analysis is not None,
+    )
+
+
 @router.post("/{incident_id}/notes", response_model=AnalystNoteResponse)
 async def add_analyst_note(
     incident_id: str,
     data: AnalystNoteCreate,
     request: Request,
-    current_user: User = Depends(require_analyst_or_admin),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     try:
@@ -418,25 +512,30 @@ async def add_analyst_note(
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
 
+    if current_user.role not in ("analyst", "admin") and inc.reporter_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to add notes to this incident")
+
+    # Regular users can only post non-internal notes (public conversation entries)
+    is_internal = data.is_internal if current_user.role in ("analyst", "admin") else False
+
     now = datetime.now(timezone.utc)
     note = AnalystNote(
         id=uuid.uuid4(),
         incident_id=inc.id,
         author_id=current_user.id,
         content=data.content.strip(),
-        is_internal=data.is_internal,
+        is_internal=is_internal,
         created_at=now
     )
     db.add(note)
 
-    # Audit log
     audit = AuditLog(
         user_id=current_user.id,
-        action="ANALYST_NOTE_ADDED",
+        action="NOTE_ADDED",
         entity_type="Incident",
         entity_id=str(inc.id),
         ip_address=request.client.host if request.client else None,
-        details={"note_id": str(note.id), "is_internal": data.is_internal}
+        details={"note_id": str(note.id), "is_internal": is_internal}
     )
     db.add(audit)
 

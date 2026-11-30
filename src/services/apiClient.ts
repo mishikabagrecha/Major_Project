@@ -23,7 +23,7 @@ import type {
   ActivityEvent,
 } from '@/types';
 
-import { useAuthStore } from '@/store/authStore';
+import { useAuthStore, isTokenExpired } from '@/store/authStore';
 import { mockLogin, mockRegister, mockGetMe } from './mocks/mockAuthService';
 import {
   mockGetIncidents,
@@ -98,9 +98,11 @@ function mapBackendIncidentToFrontend(inc: any): Incident {
     status: mapBackendStatusToFrontend(inc.status),
     priority: inc.severity as IncidentSeverity,
     reportedBy: inc.reporter_id,
+    reporterName: inc.reporter_name || inc.reporter?.full_name || undefined,
     reportedAt: inc.reported_at,
     updatedAt: inc.updated_at,
     incidentDate: inc.reported_at,
+    affectedSystems: inc.affected_systems || undefined,
     evidence: (inc.evidence_files || []).map((ev: any) => ({
       id: ev.id,
       name: ev.file_name,
@@ -148,6 +150,11 @@ function mapBackendAnalysisToFrontend(data: any, incidentId: string): IncidentAn
     analystReviewStatus: data.analyst_notes ? 'reviewed' : 'pending',
     analystComment: data.analyst_notes,
     generatedAt: data.analyzed_at,
+    threatCategoryTitle: data.threat_category,
+    followUpQuestions: data.follow_up_questions || [],
+    isRuleBasedFallback: data.is_rule_based_fallback || false,
+    safeGuidanceNotice: data.safe_guidance_notice,
+    modelVersion: data.model_version,
     isDemoData: false,
   };
 }
@@ -161,7 +168,21 @@ async function httpRequest<T>(
   token?: string,
 ): Promise<ApiResult<T>> {
   try {
-    const activeToken = token || useAuthStore.getState().token || undefined;
+    const store = useAuthStore.getState();
+    const activeToken = token || store.token || undefined;
+
+    // Proactively detect expired tokens before transmitting broken requests
+    if (activeToken && isTokenExpired(activeToken)) {
+      store.logout();
+      try {
+        await fetch(`${BASE_URL}/api/v1/auth/logout`, { method: 'POST', credentials: 'include' });
+      } catch (_) {}
+      return {
+        ok: false,
+        error: { message: 'Your session has expired. Please sign in again.', code: '401' },
+      };
+    }
+
     const headers: Record<string, string> = {};
     if (activeToken) {
       headers['Authorization'] = `Bearer ${activeToken}`;
@@ -187,6 +208,16 @@ async function httpRequest<T>(
     const json = isJson ? await res.json() : null;
 
     if (!res.ok) {
+      // If 401 on an authenticated call, invalidate invalid session to unblock UI
+      if (res.status === 401 && path !== '/api/v1/auth/login') {
+        store.logout();
+        try {
+          await fetch(`${BASE_URL}/api/v1/auth/logout`, { method: 'POST', credentials: 'include' });
+        } catch (_) {}
+        const errMsg = json?.detail || 'Your session has expired or is invalid. Please sign in again.';
+        return { ok: false, error: { message: errMsg, code: '401' } };
+      }
+
       const errMsg = json?.detail || json?.message || `Request failed with status ${res.status}`;
       return { ok: false, error: { message: errMsg, code: String(res.status) } };
     }
@@ -248,6 +279,25 @@ export const authApi = {
       ok: true,
       data: mapBackendUserToFrontend(res.data),
     };
+  },
+
+  refreshToken: async (): Promise<ApiResult<AuthResponse>> => {
+    const res = await httpRequest<any>('POST', '/api/v1/auth/refresh');
+    if (!res.ok) return res;
+
+    const refreshedData = {
+      token: res.data.access_token,
+      user: mapBackendUserToFrontend(res.data.user),
+    };
+    useAuthStore.getState().setAuth(refreshedData.user, refreshedData.token);
+    return { ok: true, data: refreshedData };
+  },
+
+  logout: async (): Promise<void> => {
+    try {
+      await fetch(`${BASE_URL}/api/v1/auth/logout`, { method: 'POST', credentials: 'include' });
+    } catch (_) {}
+    useAuthStore.getState().logout();
   },
 };
 
@@ -370,6 +420,22 @@ export const incidentApi = {
     };
   },
 
+  analyzeUrl: async (url: string, token?: string): Promise<ApiResult<any>> => {
+    return httpRequest<any>('POST', '/api/v1/incidents/analyze-url', { url }, token);
+  },
+
+  analyzeMessage: async (
+    payload: {
+      content: string;
+      message_type?: string;
+      sender_info?: string;
+      subject?: string;
+    },
+    token?: string
+  ): Promise<ApiResult<any>> => {
+    return httpRequest<any>('POST', '/api/v1/incidents/analyze-message', payload, token);
+  },
+
   updateStatus: async (
     incidentId: string,
     status: IncidentStatus,
@@ -426,6 +492,69 @@ export const incidentApi = {
       token
     );
   },
+
+  escalate: async (
+    incidentId: string,
+    comment?: string,
+    token?: string
+  ): Promise<ApiResult<Incident>> => {
+    const res = await httpRequest<any>(
+      'POST',
+      `/api/v1/incidents/${incidentId}/escalate`,
+      { comment: comment || 'Urgent security escalation requested via AI Copilot' },
+      token
+    );
+    if (!res.ok) return res;
+    return {
+      ok: true,
+      data: mapBackendIncidentToFrontend(res.data),
+    };
+  },
+
+  createFromTriage: async (
+    payload: {
+      title?: string;
+      description: string;
+      category?: string;
+      severity?: string;
+      affected_systems?: string;
+      user_context?: string;
+      escalate_now?: boolean;
+    },
+    token?: string
+  ): Promise<ApiResult<{ incident: Incident; analysis?: IncidentAnalysis }>> => {
+    const res = await httpRequest<any>(
+      'POST',
+      '/api/v1/incidents/triage-to-incident',
+      payload,
+      token
+    );
+    if (!res.ok) return res;
+
+    const inc = mapBackendIncidentToFrontend(res.data);
+    const analysis = res.data.analysis ? mapBackendAnalysisToFrontend(res.data.analysis, inc.id) : undefined;
+    return {
+      ok: true,
+      data: {
+        incident: inc,
+        analysis,
+      },
+    };
+  },
+
+  addNote: async (
+    incidentId: string,
+    content: string,
+    isInternal: boolean = false,
+    token?: string
+  ): Promise<ApiResult<any>> => {
+    return httpRequest<any>(
+      'POST',
+      `/api/v1/incidents/${incidentId}/notes`,
+      { content, is_internal: isInternal },
+      token
+    );
+  },
 };
 
 // ─── Dashboard API ────────────────────────────────────────────────────────────
@@ -448,6 +577,11 @@ export const dashboardApi = {
       count: s.count,
     }));
 
+    const sevDist = (data.severity_distribution || []).map((s: any) => ({
+      severity: s.severity,
+      count: s.count,
+    }));
+
     const recent = (data.recent_incidents || []).map(mapBackendIncidentToFrontend);
 
     const activities: ActivityEvent[] = (data.activity_timeline || []).map((act: any) => ({
@@ -465,9 +599,12 @@ export const dashboardApi = {
       ok: true,
       data: {
         totalReports: data.metrics?.total_incidents ?? 0,
-        openIncidents: data.metrics?.in_review ?? 0,
+        openIncidents: data.metrics?.open_incidents ?? data.metrics?.in_review ?? 0,
         resolvedReports: data.metrics?.resolved ?? 0,
         highPriorityReports: data.metrics?.critical ?? 0,
+        unassignedReports: data.metrics?.unassigned ?? 0,
+        criticalHighCount: data.metrics?.high_critical ?? data.metrics?.critical ?? 0,
+        severityDistribution: sevDist,
         categoryDistribution: catDist,
         statusBreakdown: statBreak,
         recentIncidents: recent,

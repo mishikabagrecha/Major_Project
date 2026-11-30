@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard,
-  PlusCircle,
-  FolderLock,
+  Home,
+  ShieldCheck,
+  AlertCircle,
+  FileText,
   Bot,
+  Lightbulb,
   Settings,
   Shield,
   LogOut,
@@ -17,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
+import { authApi } from '@/services/apiClient';
 import { Avatar, ThemeToggle } from '@/components/ui';
 import { cn } from '@/lib/utils';
 
@@ -28,17 +31,20 @@ interface NavItemDef {
 }
 
 const userNavItems: NavItemDef[] = [
-  { to: '/dashboard', icon: LayoutDashboard, label: 'Overview', exact: true },
-  { to: '/incidents/report', icon: PlusCircle, label: 'Report Incident' },
-  { to: '/incidents', icon: FolderLock, label: 'My Incidents' },
-  { to: '/copilot', icon: Bot, label: 'AI Copilot' },
+  { to: '/dashboard', icon: Home, label: 'Home', exact: true },
+  { to: '/check', icon: ShieldCheck, label: 'Check a Suspicious Link or Message' },
+  { to: '/incidents/report', icon: AlertCircle, label: 'Report a Problem' },
+  { to: '/incidents', icon: FileText, label: 'My Reports' },
+  { to: '/copilot', icon: Bot, label: 'AI Security Assistant' },
+  { to: '/tips', icon: Lightbulb, label: 'Security Tips' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ];
 
 const analystNavItems: NavItemDef[] = [
   { to: '/analyst', icon: Activity, label: 'Analyst Console', exact: true },
-  { to: '/analyst/incidents', icon: FileWarning, label: 'Incident Queue' },
-  { to: '/dashboard', icon: LayoutDashboard, label: 'Overview', exact: true },
+  { to: '/analyst/incidents', icon: FileWarning, label: 'Triage Queue' },
+  { to: '/dashboard', icon: Home, label: 'Home', exact: true },
+  { to: '/copilot', icon: Bot, label: 'AI Security Assistant' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ];
 
@@ -53,8 +59,8 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   const isAnalyst = user?.role === 'analyst' || user?.role === 'admin';
   const navItems = isAnalyst ? analystNavItems : userNavItems;
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await authApi.logout();
     navigate('/login');
   }
 
@@ -164,10 +170,12 @@ interface TopBarProps {
 }
 
 const breadcrumbMap: Record<string, string> = {
-  dashboard: 'Overview',
-  incidents: 'Incidents',
-  report: 'Report Incident',
-  copilot: 'AI Copilot',
+  dashboard: 'Home',
+  check: 'Check a Link or Message',
+  incidents: 'My Reports',
+  report: 'Report a Problem',
+  copilot: 'AI Security Assistant',
+  tips: 'Security Tips',
   settings: 'Settings',
   analyst: 'Analyst Console',
 };
@@ -181,8 +189,8 @@ export function TopBar({ onMenuClick }: TopBarProps) {
   const segments = location.pathname.split('/').filter(Boolean);
   const crumbs = segments.map((s) => breadcrumbMap[s] ?? decodeURIComponent(s));
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await authApi.logout();
     navigate('/login');
   }
 

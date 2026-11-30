@@ -75,23 +75,23 @@ export default function IncidentsPage() {
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '1.5rem', fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
-            Incident Repository
+            My Reports
           </h1>
           <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
-            {total > 0 ? `${total} security case${total !== 1 ? 's' : ''} logged in vault` : 'Track and review submitted security incidents'}
+            {total > 0 ? `${total} security report${total !== 1 ? 's' : ''} submitted by you` : 'Track and review the status of your reported problems'}
           </p>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
           <button
             className="btn btn-secondary btn-sm"
             onClick={fetchIncidents}
-            title="Refresh incident list"
+            title="Refresh reports list"
             id="refresh-incidents-btn"
           >
             <RefreshCw size={13} /> Refresh
           </button>
           <Button size="sm" onClick={() => navigate('/incidents/report')} id="new-incident-btn">
-            <Plus size={14} /> Report Incident
+            <Plus size={14} /> Report a Problem
           </Button>
         </div>
       </div>
@@ -189,8 +189,8 @@ export default function IncidentsPage() {
         ) : incidents.length === 0 ? (
           <EmptyState
             icon={<FileText size={24} />}
-            title="No matching incidents found"
-            description={hasActiveFilters ? 'No reports match your selected query and filter constraints.' : 'You have not reported any security incidents yet.'}
+            title="No reports found"
+            description={hasActiveFilters ? 'No reports match your search or filter options.' : 'You have not submitted any security reports yet.'}
             action={
               hasActiveFilters ? (
                 <Button variant="secondary" size="sm" onClick={resetFilters}>
@@ -198,7 +198,7 @@ export default function IncidentsPage() {
                 </Button>
               ) : (
                 <Button size="sm" onClick={() => navigate('/incidents/report')}>
-                  Report New Incident
+                  Report a Problem
                 </Button>
               )
             }
@@ -208,12 +208,12 @@ export default function IncidentsPage() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th style={{ width: '130px' }}>Case Reference</th>
-                  <th>Incident Description</th>
+                  <th style={{ width: '130px' }}>Report #</th>
+                  <th>Title & Description</th>
                   <th style={{ width: '150px' }}>Category</th>
-                  <th style={{ width: '110px' }}>Severity</th>
+                  <th style={{ width: '110px' }}>Risk Level</th>
                   <th style={{ width: '120px' }}>Status</th>
-                  <th style={{ width: '130px' }}>Reported</th>
+                  <th style={{ width: '130px' }}>Date</th>
                 </tr>
               </thead>
               <tbody>

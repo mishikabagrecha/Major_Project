@@ -82,6 +82,17 @@ export function severityColor(severity: string): string {
   }
 }
 
+// Severity label helper
+export function severityLabel(severity: string): string {
+  const labels: Record<string, string> = {
+    critical: 'Critical',
+    high: 'High',
+    medium: 'Medium',
+    low: 'Low',
+  };
+  return labels[severity] ?? capitalize(severity);
+}
+
 // Status label helper
 export function statusLabel(status: string): string {
   const labels: Record<string, string> = {
