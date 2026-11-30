@@ -1,7 +1,17 @@
+# Dependencies
 node_modules/
+
+# Environment secrets
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Build files
 dist/
-.env.local
-.env.*.local
-*.log
-.DS_Store
-.vite/
+build/
+
+# Temporary audio
+*.aiff
