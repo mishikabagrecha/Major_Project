@@ -1,0 +1,130 @@
+{
+  "model_version": "CyberShield-NLP-TFIDF-v1.0",
+  "timestamp": "2026-10-15T09:54:20.835096+00:00",
+  "architecture": "TF-IDF (1-2 ngrams, sublinear_tf) + LogisticRegression(class_weight='balanced', C=2.0)",
+  "classes": [
+    "financial_fraud",
+    "malware",
+    "other",
+    "phishing",
+    "unauthorized_access"
+  ],
+  "dataset": {
+    "total_samples": 102,
+    "train_samples": 70,
+    "val_samples": 16,
+    "test_samples": 16,
+    "class_distribution": {
+      "financial_fraud": 20,
+      "malware": 20,
+      "other": 22,
+      "phishing": 20,
+      "unauthorized_access": 20
+    }
+  },
+  "baseline_comparison": {
+    "dummy_stratified": {
+      "test_accuracy": 0.125,
+      "test_macro_f1": 0.1
+    },
+    "multinomial_nb": {
+      "test_accuracy": 0.6875,
+      "test_macro_f1": 0.6433
+    },
+    "primary_model": {
+      "validation_accuracy": 0.875,
+      "validation_macro_f1": 0.8762,
+      "test_accuracy": 0.625,
+      "test_macro_f1": 0.57
+    }
+  },
+  "test_per_class_metrics": {
+    "financial_fraud": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 3
+    },
+    "malware": {
+      "precision": 0.4286,
+      "recall": 1.0,
+      "f1_score": 0.6,
+      "support": 3
+    },
+    "other": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1_score": 0.0,
+      "support": 4
+    },
+    "phishing": {
+      "precision": 0.6,
+      "recall": 1.0,
+      "f1_score": 0.75,
+      "support": 3
+    },
+    "unauthorized_access": {
+      "precision": 1.0,
+      "recall": 0.3333,
+      "f1_score": 0.5,
+      "support": 3
+    }
+  },
+  "test_overall_metrics": {
+    "accuracy": 0.625,
+    "macro_avg_f1": 0.57,
+    "weighted_avg_f1": 0.5344
+  },
+  "confusion_matrix": {
+    "classes": [
+      "financial_fraud",
+      "malware",
+      "other",
+      "phishing",
+      "unauthorized_access"
+    ],
+    "matrix": [
+      [
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        3,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        3,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        1,
+        1
+      ]
+    ]
+  },
+  "limitations": [
+    "Trained on an academic domain incident corpus; novel zero-day attack narratives may have reduced confidence.",
+    "Short text inputs (<25 characters) trigger explicit insufficient-evidence fallbacks.",
+    "Adversarial obfuscation (e.g. deliberate leetspeak or foreign languages) requires human analyst review.",
+    "Model confidence is distinct from operational severity."
+  ]
+}
