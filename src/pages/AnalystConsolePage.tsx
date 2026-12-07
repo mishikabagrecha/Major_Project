@@ -24,10 +24,10 @@ import {
   EmptyState,
   Alert
 } from '@/components/ui';
-import { incidentApi } from '@/services/apiClient';
+import { incidentApi, dashboardApi } from '@/services/apiClient';
 import { useAuthStore } from '@/store/authStore';
 import { timeAgo, formatDateTime } from '@/lib/utils';
-import type { Incident, IncidentStatus, IncidentSeverity } from '@/types';
+import type { Incident, IncidentStatus, IncidentSeverity, IncidentCategory, DashboardSummary } from '@/types';
 
 export default function AnalystConsolePage() {
   const { user } = useAuthStore();
@@ -39,6 +39,12 @@ export default function AnalystConsolePage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [severityFilter, setSeverityFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [assignedToMe, setAssignedToMe] = useState(false);
+  const [sortBy, setSortBy] = useState<'reportedAt' | 'severity' | 'status' | 'title'>('reportedAt');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [analysts, setAnalysts] = useState<Array<{ id: string; full_name: string; email: string; role: string }>>([]);
 
   // Triage actions
   const [noteText, setNoteText] = useState('');
@@ -53,10 +59,12 @@ export default function AnalystConsolePage() {
       search,
       status: statusFilter as IncidentStatus | '',
       severity: severityFilter as IncidentSeverity | '',
+      category: categoryFilter as IncidentCategory | '',
+      assignedToMe,
       page: 1,
       pageSize: 30,
-      sortBy: 'reportedAt',
-      sortOrder: 'desc',
+      sortBy,
+      sortOrder,
     }, undefined, 'analyst');
 
     if (res.ok && res.data) {
@@ -72,7 +80,16 @@ export default function AnalystConsolePage() {
       }
     }
     setLoading(false);
-  }, [search, statusFilter, severityFilter]);
+  }, [search, statusFilter, severityFilter, categoryFilter, assignedToMe, sortBy, sortOrder]);
+
+  useEffect(() => {
+    dashboardApi.getSummary(user?.id, user?.role).then((res) => {
+      if (res.ok && res.data) setSummary(res.data);
+    });
+    incidentApi.getAnalysts().then((res) => {
+      if (res.ok && res.data) setAnalysts(res.data);
+    });
+  }, [user?.id, user?.role]);
 
   useEffect(() => {
     fetchIncidents();
@@ -136,6 +153,45 @@ export default function AnalystConsolePage() {
         </div>
       </div>
 
+      {/* Real-Time Analyst KPI Metrics */}
+      {summary && (
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+          gap: '0.75rem',
+          marginBottom: '1rem',
+        }}>
+          <div className="card" style={{ padding: '0.75rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Assigned to Me</div>
+              <div style={{ fontSize: '1.375rem', fontWeight: 700, color: 'var(--text-primary)' }}>{summary.assignedToMe ?? 0}</div>
+            </div>
+            <UserCheck size={18} style={{ color: 'var(--color-accent)' }} />
+          </div>
+          <div className="card" style={{ padding: '0.75rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Critical Incidents</div>
+              <div style={{ fontSize: '1.375rem', fontWeight: 700, color: 'var(--color-danger)' }}>{summary.highPriorityReports ?? 0}</div>
+            </div>
+            <AlertTriangle size={18} style={{ color: 'var(--color-danger)' }} />
+          </div>
+          <div className="card" style={{ padding: '0.75rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pending Investigations</div>
+              <div style={{ fontSize: '1.375rem', fontWeight: 700, color: 'var(--color-warning)' }}>{summary.pendingInvestigations ?? summary.openIncidents ?? 0}</div>
+            </div>
+            <Clock size={18} style={{ color: 'var(--color-warning)' }} />
+          </div>
+          <div className="card" style={{ padding: '0.75rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Resolved Incidents</div>
+              <div style={{ fontSize: '1.375rem', fontWeight: 700, color: 'var(--color-success)' }}>{summary.resolvedReports ?? 0}</div>
+            </div>
+            <CheckCircle size={18} style={{ color: 'var(--color-success)' }} />
+          </div>
+        </div>
+      )}
+
       {/* Split-Pane Investigation Workspace */}
       <div style={{
         display: 'grid',
@@ -172,6 +228,7 @@ export default function AnalystConsolePage() {
                 <option value="under_review">Under Review</option>
                 <option value="analyzed">Analyzed</option>
                 <option value="resolved">Resolved</option>
+                <option value="false_positive">False Positive</option>
                 <option value="closed">Closed</option>
               </select>
 
@@ -188,6 +245,50 @@ export default function AnalystConsolePage() {
                 <option value="low">Low</option>
               </select>
             </div>
+
+            <div style={{ display: 'flex', gap: '0.375rem' }}>
+              <select
+                className="form-select"
+                style={{ fontSize: '0.75rem', padding: '0.3rem 0.5rem' }}
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+              >
+                <option value="">All Categories</option>
+                <option value="phishing">Phishing</option>
+                <option value="malware">Malware</option>
+                <option value="ransomware">Ransomware</option>
+                <option value="unauthorized_access">Unauthorized Access</option>
+                <option value="data_breach">Data Breach</option>
+                <option value="financial_fraud">Financial Fraud</option>
+                <option value="other">Other</option>
+              </select>
+
+              <select
+                className="form-select"
+                style={{ fontSize: '0.75rem', padding: '0.3rem 0.5rem' }}
+                value={`${sortBy}:${sortOrder}`}
+                onChange={(e) => {
+                  const [field, order] = e.target.value.split(':');
+                  setSortBy(field as any);
+                  setSortOrder(order as 'asc' | 'desc');
+                }}
+              >
+                <option value="reportedAt:desc">Newest First</option>
+                <option value="reportedAt:asc">Oldest First</option>
+                <option value="severity:desc">Severity (High-Low)</option>
+                <option value="status:asc">Status (A-Z)</option>
+                <option value="title:asc">Title (A-Z)</option>
+              </select>
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.75rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={assignedToMe}
+                onChange={(e) => setAssignedToMe(e.target.checked)}
+              />
+              Assigned to Me Only
+            </label>
           </div>
 
           {/* Queue Items */}

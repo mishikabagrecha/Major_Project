@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { NavLink, useNavigate, useLocation } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { NavLink, useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   Home,
   ShieldCheck,
@@ -16,12 +16,19 @@ import {
   Activity,
   FileWarning,
   ChevronDown,
+  LayoutDashboard,
+  Users,
+  UserCheck,
+  ScrollText,
+  Sliders,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
-import { authApi } from '@/services/apiClient';
+import { authApi, dashboardApi } from '@/services/apiClient';
 import { Avatar, ThemeToggle } from '@/components/ui';
-import { cn } from '@/lib/utils';
+import { cn, timeAgo } from '@/lib/utils';
 
 interface NavItemDef {
   to: string;
@@ -48,16 +55,30 @@ const analystNavItems: NavItemDef[] = [
   { to: '/settings', icon: Settings, label: 'Settings' },
 ];
 
+const adminNavItems: NavItemDef[] = [
+  { to: '/admin', icon: LayoutDashboard, label: 'Admin Overview', exact: true },
+  { to: '/admin/users', icon: Users, label: 'User Management' },
+  { to: '/admin/analysts', icon: UserCheck, label: 'Analyst Management' },
+  { to: '/admin/incidents', icon: FileWarning, label: 'Incident Management' },
+  { to: '/admin/audit-logs', icon: ScrollText, label: 'Audit Logs' },
+  { to: '/admin/settings', icon: Sliders, label: 'System Settings' },
+  { to: '/analyst', icon: Activity, label: 'Analyst Console', exact: true },
+  { to: '/copilot', icon: Bot, label: 'AI Security Assistant' },
+  { to: '/settings', icon: Settings, label: 'Settings' },
+];
+
 interface SidebarProps {
   open: boolean;
   onClose: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
-export function Sidebar({ open, onClose }: SidebarProps) {
+export function Sidebar({ open, onClose, collapsed = false, onToggleCollapse }: SidebarProps) {
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
   const isAnalyst = user?.role === 'analyst' || user?.role === 'admin';
-  const navItems = isAnalyst ? analystNavItems : userNavItems;
+  const navItems = user?.role === 'admin' ? adminNavItems : user?.role === 'analyst' ? analystNavItems : userNavItems;
 
   async function handleLogout() {
     await authApi.logout();
@@ -72,16 +93,28 @@ export function Sidebar({ open, onClose }: SidebarProps) {
         aria-hidden="true"
       />
 
-      <aside className={cn('sidebar', open && 'open')} role="navigation" aria-label="Main navigation">
+      <aside className={cn('sidebar', open && 'open', collapsed && 'collapsed')} role="navigation" aria-label="Main navigation">
         {/* Logo / Brand */}
         <div className="sidebar-logo">
           <div className="sidebar-logo-icon">
             <Shield size={16} strokeWidth={2.2} />
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <div className="sidebar-logo-text" style={{ display: 'flex', flexDirection: 'column' }}>
             <span className="sidebar-logo-text">CyberShield</span>
             <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', lineHeight: 1 }}>SOC Copilot</span>
           </div>
+          {onToggleCollapse && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              style={{ marginLeft: 'auto' }}
+              onClick={onToggleCollapse}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+            </button>
+          )}
           <button
             className="btn btn-ghost btn-icon"
             style={{ marginLeft: 'auto', display: 'none' }}
@@ -93,7 +126,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
         </div>
 
         {/* Role badge */}
-        <div style={{ padding: '0.75rem 1.25rem 0.25rem' }}>
+        <div className="sidebar-role-badge" style={{ padding: '0.75rem 1.25rem 0.25rem' }}>
           <div style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -129,9 +162,10 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                 end={item.exact}
                 className={({ isActive }) => cn('nav-item', isActive && 'active')}
                 onClick={onClose}
+                title={collapsed ? item.label : undefined}
               >
                 <item.icon size={16} className="nav-item-icon" />
-                <span>{item.label}</span>
+                <span className="nav-item-label">{item.label}</span>
               </NavLink>
             ))}
           </div>
@@ -141,7 +175,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
         <div className="sidebar-footer">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', padding: '0.25rem' }}>
             <Avatar name={user?.name ?? 'User'} size="sm" />
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="sidebar-user-meta" style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {user?.name}
               </div>
@@ -178,6 +212,10 @@ const breadcrumbMap: Record<string, string> = {
   tips: 'Security Tips',
   settings: 'Settings',
   analyst: 'Analyst Console',
+  admin: 'Admin Portal',
+  users: 'User Management',
+  analysts: 'Analyst Management',
+  'audit-logs': 'Audit Logs',
 };
 
 export function TopBar({ onMenuClick }: TopBarProps) {
@@ -185,6 +223,16 @@ export function TopBar({ onMenuClick }: TopBarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [notifications, setNotifications] = useState<any[]>([]);
+
+  useEffect(() => {
+    dashboardApi.getSummary(user?.id, user?.role).then((res) => {
+      if (res.ok && res.data?.recentActivity) {
+        setNotifications(res.data.recentActivity.slice(0, 6));
+      }
+    });
+  }, [user?.id, user?.role]);
 
   const segments = location.pathname.split('/').filter(Boolean);
   const crumbs = segments.map((s) => breadcrumbMap[s] ?? decodeURIComponent(s));
@@ -223,9 +271,84 @@ export function TopBar({ onMenuClick }: TopBarProps) {
         <ThemeToggle />
 
         {/* Notification indicator */}
-        <button className="btn btn-ghost btn-icon" aria-label="Notifications" title="Notifications" id="notifications-btn">
-          <Bell size={16} />
-        </button>
+        <div style={{ position: 'relative' }}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            aria-label="Notifications"
+            title="Recent Activity & Notifications"
+            id="notifications-btn"
+            onClick={() => {
+              setShowNotifications((prev) => !prev);
+              setShowUserMenu(false);
+            }}
+            style={{ position: 'relative' }}
+          >
+            <Bell size={16} />
+            {notifications.length > 0 && (
+              <span style={{
+                position: 'absolute',
+                top: 6,
+                right: 6,
+                width: 6,
+                height: 6,
+                borderRadius: '50%',
+                background: 'var(--color-accent)',
+              }} />
+            )}
+          </button>
+
+          {showNotifications && (
+            <div style={{
+              position: 'absolute',
+              right: 0,
+              top: 'calc(100% + 0.375rem)',
+              width: 320,
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-default)',
+              borderRadius: 'var(--radius-md)',
+              boxShadow: 'var(--shadow-lg)',
+              zIndex: 120,
+              overflow: 'hidden',
+            }}>
+              <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid var(--border-default)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-primary)' }}>Notifications</span>
+                <span style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>{notifications.length} recent</span>
+              </div>
+              <div style={{ maxHeight: 280, overflowY: 'auto' }}>
+                {notifications.length === 0 ? (
+                  <div style={{ padding: '1.25rem', fontSize: '0.8125rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+                    No recent notifications.
+                  </div>
+                ) : (
+                  notifications.map((n) => (
+                    <Link
+                      key={n.id}
+                      to={n.incidentId ? `/incidents/${n.incidentId}` : '/incidents'}
+                      onClick={() => setShowNotifications(false)}
+                      style={{
+                        display: 'block',
+                        padding: '0.625rem 1rem',
+                        borderBottom: '1px solid var(--border-subtle)',
+                        textDecoration: 'none',
+                      }}
+                    >
+                      <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-accent)', fontFamily: 'var(--font-mono)' }}>
+                        {n.reportNumber}
+                      </div>
+                      <div style={{ fontSize: '0.8125rem', color: 'var(--text-primary)', marginTop: 2 }}>
+                        {n.description}
+                      </div>
+                      <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                        {timeAgo(n.performedAt)}
+                      </div>
+                    </Link>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* User menu */}
         <div style={{ position: 'relative' }}>

@@ -64,10 +64,20 @@ async def get_dashboard_summary(
     high_critical = (await db.execute(high_crit_q)).scalar_one() or 0
 
     # Unassigned Reports (awaiting triage in submitted status)
-    unassigned_q = select(func.count(Incident.id)).where(Incident.status.in_(["submitted", "new"]))
+    unassigned_q = select(func.count(Incident.id)).where(Incident.assigned_to_id.is_(None), Incident.status.notin_(["resolved", "closed", "false_positive"]))
     if not is_analyst_or_admin:
         unassigned_q = unassigned_q.where(Incident.reporter_id == current_user.id)
     unassigned = (await db.execute(unassigned_q)).scalar_one() or 0
+
+    # Assigned to current user
+    assigned_to_me_q = select(func.count(Incident.id)).where(Incident.assigned_to_id == current_user.id)
+    assigned_to_me = (await db.execute(assigned_to_me_q)).scalar_one() or 0
+
+    # Pending investigations (new, submitted, in_review, investigating, escalated)
+    pending_q = select(func.count(Incident.id)).where(Incident.status.in_(["new", "submitted", "in_review", "investigating", "escalated"]))
+    if not is_analyst_or_admin:
+        pending_q = pending_q.where(Incident.reporter_id == current_user.id)
+    pending_investigations = (await db.execute(pending_q)).scalar_one() or 0
 
     metrics = MetricStats(
         total_incidents=total_incidents,
@@ -76,7 +86,9 @@ async def get_dashboard_summary(
         critical=critical,
         open_incidents=open_incidents,
         high_critical=high_critical,
-        unassigned=unassigned
+        unassigned=unassigned,
+        assigned_to_me=assigned_to_me,
+        pending_investigations=pending_investigations
     )
 
     # 2. Category Distribution

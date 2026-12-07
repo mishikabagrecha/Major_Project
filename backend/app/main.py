@@ -19,6 +19,21 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing database tables...")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        from sqlalchemy import text
+        alter_statements = [
+            "ALTER TABLE incidents ADD COLUMN assigned_to_id UUID REFERENCES users(id) ON DELETE SET NULL",
+            "ALTER TABLE incidents ADD COLUMN resolution_category VARCHAR(100)",
+            "ALTER TABLE incidents ADD COLUMN resolution_summary TEXT",
+            "ALTER TABLE incidents ADD COLUMN actions_taken TEXT",
+            "ALTER TABLE incidents ADD COLUMN resolved_at TIMESTAMP WITH TIME ZONE",
+            "ALTER TABLE incidents ADD COLUMN resolved_by_id UUID REFERENCES users(id) ON DELETE SET NULL",
+            "ALTER TABLE incidents ADD COLUMN false_positive_reason TEXT",
+        ]
+        for stmt in alter_statements:
+            try:
+                await conn.execute(text(stmt))
+            except Exception:
+                pass
     logger.info("Database tables initialized successfully.")
 
     # 2. Seed initial demo data (Alice & Bob & realistic incidents)

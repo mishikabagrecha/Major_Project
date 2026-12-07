@@ -1,7 +1,8 @@
-import React from 'react';
-import { Sun, Moon } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { Sun, Moon, X, CheckCircle, AlertTriangle, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useThemeStore } from '@/store/themeStore';
+import { useToastStore } from '@/store/toastStore';
 
 // ─── Button ───────────────────────────────────────────────────────────────────
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -253,10 +254,19 @@ interface ModalProps {
   title: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  maxWidth?: string;
+  maxWidth?: string | number;
 }
 
 export function Modal({ open, onClose, title, children, footer, maxWidth = '500px' }: ModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
@@ -352,5 +362,127 @@ export function ThemeToggle({ className }: { className?: string }) {
     >
       {isDark ? <Sun size={17} /> : <Moon size={17} />}
     </button>
+  );
+}
+
+
+// ─── Form Field & Section ─────────────────────────────────────────────────────
+interface FormFieldProps {
+  label: string;
+  required?: boolean;
+  error?: string;
+  helper?: string;
+  children: React.ReactNode;
+  htmlFor?: string;
+}
+
+export function FormField({ label, required, error, helper, children, htmlFor }: FormFieldProps) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
+      <label className="form-label" htmlFor={htmlFor}>
+        {label} {required && <span style={{ color: 'var(--color-critical)' }}>*</span>}
+      </label>
+      {children}
+      {error && (
+        <span className="form-error" role="alert">
+          <AlertTriangle size={12} /> {error}
+        </span>
+      )}
+      {!error && helper && <span className="form-helper">{helper}</span>}
+    </div>
+  );
+}
+
+export function FormSection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="form-section">
+      <h3 className="form-section-title">{title}</h3>
+      {description && <p className="form-section-desc">{description}</p>}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>{children}</div>
+    </div>
+  );
+}
+
+// ─── Segmented Control ────────────────────────────────────────────────────────
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: Array<{ value: T; label: string }>;
+  value: T;
+  onChange: (val: T) => void;
+}) {
+  return (
+    <div className="segmented-control" role="tablist">
+      {options.map((opt) => (
+        <button
+          key={opt.value}
+          type="button"
+          role="tab"
+          aria-selected={value === opt.value}
+          className={cn('segmented-btn', value === opt.value && 'active')}
+          onClick={() => onChange(opt.value)}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ─── Loading Skeleton ─────────────────────────────────────────────────────────
+export function Skeleton({ width = '100%', height = 16 }: { width?: string | number; height?: number }) {
+  return <div className="skeleton" style={{ width, height }} />;
+}
+
+// ─── Toast Container ──────────────────────────────────────────────────────────
+export function ToastContainer() {
+  const { toasts, removeToast } = useToastStore();
+  if (toasts.length === 0) return null;
+
+  return (
+    <div className="toast-container" aria-live="polite">
+      {toasts.map((t) => {
+        const iconColor =
+          t.variant === 'success'
+            ? 'var(--color-success)'
+            : t.variant === 'error'
+            ? 'var(--color-critical)'
+            : t.variant === 'warning'
+            ? 'var(--color-warning)'
+            : 'var(--color-accent)';
+        const Icon =
+          t.variant === 'success' ? CheckCircle : t.variant === 'error' || t.variant === 'warning' ? AlertTriangle : Info;
+        return (
+          <div key={t.id} className="toast-item" role="status">
+            <Icon size={16} style={{ color: iconColor, flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 600, fontSize: '0.8125rem' }}>{t.title}</div>
+              {t.description && (
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>{t.description}</div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              style={{ padding: 2 }}
+              onClick={() => removeToast(t.id)}
+              aria-label="Dismiss notification"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
   );
 }

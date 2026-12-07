@@ -163,6 +163,8 @@ class IncidentListItem(BaseModel):
     affected_systems: Optional[str] = None
     reporter_id: str
     reporter_name: Optional[str] = None
+    assigned_to_id: Optional[str] = None
+    assigned_to_name: Optional[str] = None
     reported_at: datetime
     updated_at: datetime
     evidence_count: int = 0
@@ -183,6 +185,15 @@ class IncidentDetailResponse(BaseModel):
     affected_systems: Optional[str] = None
     reporter_id: str
     reporter_name: Optional[str] = None
+    assigned_to_id: Optional[str] = None
+    assigned_to_name: Optional[str] = None
+    assigned_to_email: Optional[str] = None
+    resolution_category: Optional[str] = None
+    resolution_summary: Optional[str] = None
+    actions_taken: Optional[str] = None
+    resolved_at: Optional[datetime] = None
+    resolved_by_name: Optional[str] = None
+    false_positive_reason: Optional[str] = None
     reported_at: datetime
     updated_at: datetime
     evidence_files: List[EvidenceResponse] = []
@@ -212,6 +223,30 @@ class MetricStats(BaseModel):
     open_incidents: Optional[int] = None
     high_critical: Optional[int] = None
     unassigned: Optional[int] = None
+    assigned_to_me: int = 0
+    pending_investigations: int = 0
+
+
+class AnalystSummary(BaseModel):
+    id: str
+    full_name: str
+    email: str
+    role: str
+
+
+class AssignIncidentRequest(BaseModel):
+    assigned_to_id: Optional[str] = None
+    comment: Optional[str] = None
+
+
+class ResolveIncidentRequest(BaseModel):
+    resolution_category: str = Field(..., min_length=2, max_length=100)
+    resolution_summary: str = Field(..., min_length=10)
+    actions_taken: str = Field(..., min_length=5)
+
+
+class FalsePositiveRequest(BaseModel):
+    explanation: str = Field(..., min_length=10)
 
 
 class CategoryCount(BaseModel):

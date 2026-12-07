@@ -18,7 +18,8 @@ from backend.app.schemas import (
     IncidentCreate, IncidentStatusUpdate, IncidentListItem,
     IncidentDetailResponse, PaginatedIncidents, EvidenceResponse,
     AnalysisResponse, RecommendationResponse, StatusHistoryResponse,
-    AnalystNoteCreate, AnalystNoteResponse, IndicatorItem
+    AnalystNoteCreate, AnalystNoteResponse, IndicatorItem,
+    AnalystSummary, AssignIncidentRequest, ResolveIncidentRequest, FalsePositiveRequest
 )
 from backend.app.api.deps import get_current_user, require_analyst_or_admin
 from backend.app.services.analysis_engine import generate_incident_analysis
@@ -41,6 +42,7 @@ async def list_incidents(
     severity: Optional[str] = None,
     status_filter: Optional[str] = Query(None, alias="status"),
     search: Optional[str] = None,
+    assigned_to_me: Optional[bool] = Query(False),
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=100),
     sort_by: str = Query("reported_at", description="reported_at, severity, status, title"),
@@ -50,6 +52,7 @@ async def list_incidents(
 ):
     query = select(Incident).options(
         selectinload(Incident.reporter),
+        selectinload(Incident.assigned_to),
         selectinload(Incident.evidence_files),
         selectinload(Incident.analysis),
     )
@@ -65,6 +68,8 @@ async def list_incidents(
         query = query.where(Incident.severity == severity)
     if status_filter and status_filter != "all":
         query = query.where(Incident.status == status_filter)
+    if assigned_to_me:
+        query = query.where(Incident.assigned_to_id == current_user.id)
     if search:
         pattern = f"%{search.strip()}%"
         query = query.where(
@@ -105,6 +110,8 @@ async def list_incidents(
             affected_systems=inc.affected_systems,
             reporter_id=str(inc.reporter_id),
             reporter_name=inc.reporter.full_name if inc.reporter else None,
+            assigned_to_id=str(inc.assigned_to_id) if inc.assigned_to_id else None,
+            assigned_to_name=inc.assigned_to.full_name if inc.assigned_to else None,
             reported_at=inc.reported_at,
             updated_at=inc.updated_at,
             evidence_count=len(inc.evidence_files) if inc.evidence_files else 0,
@@ -193,6 +200,25 @@ async def create_incident(
     )
 
 
+@router.get("/analysts", response_model=List[AnalystSummary])
+async def list_analysts(
+    current_user: User = Depends(require_analyst_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    stmt = select(User).where(User.role.in_(["analyst", "admin"]), User.is_active == True).order_by(User.full_name.asc())
+    res = await db.execute(stmt)
+    users = res.scalars().all()
+    return [
+        AnalystSummary(
+            id=str(u.id),
+            full_name=u.full_name,
+            email=u.email,
+            role=u.role
+        )
+        for u in users
+    ]
+
+
 @router.get("/{incident_id}", response_model=IncidentDetailResponse)
 async def get_incident(
     incident_id: str,
@@ -206,6 +232,8 @@ async def get_incident(
 
     stmt = select(Incident).options(
         selectinload(Incident.reporter),
+        selectinload(Incident.assigned_to),
+        selectinload(Incident.resolved_by),
         selectinload(Incident.evidence_files),
         selectinload(Incident.analysis).selectinload(IncidentAnalysis.recommendations),
         selectinload(Incident.status_history),
@@ -318,6 +346,15 @@ async def get_incident(
         affected_systems=inc.affected_systems,
         reporter_id=str(inc.reporter_id),
         reporter_name=inc.reporter.full_name if inc.reporter else None,
+        assigned_to_id=str(inc.assigned_to_id) if inc.assigned_to_id else None,
+        assigned_to_name=inc.assigned_to.full_name if inc.assigned_to else None,
+        assigned_to_email=inc.assigned_to.email if inc.assigned_to else None,
+        resolution_category=inc.resolution_category,
+        resolution_summary=inc.resolution_summary,
+        actions_taken=inc.actions_taken,
+        resolved_at=inc.resolved_at,
+        resolved_by_name=inc.resolved_by.full_name if inc.resolved_by else None,
+        false_positive_reason=inc.false_positive_reason,
         reported_at=inc.reported_at,
         updated_at=inc.updated_at,
         evidence_files=evidence_list,
@@ -393,6 +430,15 @@ async def update_incident_status(
         affected_systems=inc.affected_systems,
         reporter_id=str(inc.reporter_id),
         reporter_name=inc.reporter.full_name if inc.reporter else None,
+        assigned_to_id=str(inc.assigned_to_id) if inc.assigned_to_id else None,
+        assigned_to_name=inc.assigned_to.full_name if inc.assigned_to else None,
+        assigned_to_email=inc.assigned_to.email if inc.assigned_to else None,
+        resolution_category=inc.resolution_category,
+        resolution_summary=inc.resolution_summary,
+        actions_taken=inc.actions_taken,
+        resolved_at=inc.resolved_at,
+        resolved_by_name=inc.resolved_by.full_name if inc.resolved_by else None,
+        false_positive_reason=inc.false_positive_reason,
         reported_at=inc.reported_at,
         updated_at=inc.updated_at,
         evidence_count=len(inc.evidence_files) if inc.evidence_files else 0,
@@ -485,6 +531,15 @@ async def escalate_incident(
         affected_systems=inc.affected_systems,
         reporter_id=str(inc.reporter_id),
         reporter_name=inc.reporter.full_name if inc.reporter else None,
+        assigned_to_id=str(inc.assigned_to_id) if inc.assigned_to_id else None,
+        assigned_to_name=inc.assigned_to.full_name if inc.assigned_to else None,
+        assigned_to_email=inc.assigned_to.email if inc.assigned_to else None,
+        resolution_category=inc.resolution_category,
+        resolution_summary=inc.resolution_summary,
+        actions_taken=inc.actions_taken,
+        resolved_at=inc.resolved_at,
+        resolved_by_name=inc.resolved_by.full_name if inc.resolved_by else None,
+        false_positive_reason=inc.false_positive_reason,
         reported_at=inc.reported_at,
         updated_at=inc.updated_at,
         evidence_count=len(inc.evidence_files) if inc.evidence_files else 0,
@@ -642,4 +697,223 @@ async def upload_evidence(
         file_type=evidence.file_type,
         uploaded_at=evidence.uploaded_at,
         file_hash=evidence.file_hash
+    )
+
+
+@router.patch("/{incident_id}/assign", response_model=IncidentListItem)
+async def assign_incident(
+    incident_id: str,
+    body: AssignIncidentRequest,
+    current_user: User = Depends(require_analyst_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    try:
+        u_id = uuid.UUID(incident_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid incident UUID format")
+
+    stmt = select(Incident).options(
+        selectinload(Incident.reporter),
+        selectinload(Incident.assigned_to),
+        selectinload(Incident.evidence_files),
+        selectinload(Incident.analysis),
+    ).where(Incident.id == u_id)
+    res = await db.execute(stmt)
+    inc = res.scalar_one_or_none()
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    assignee = None
+    if body.assigned_to_id:
+        try:
+            assignee_uuid = uuid.UUID(body.assigned_to_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid analyst UUID format")
+        user_res = await db.execute(select(User).where(User.id == assignee_uuid, User.role.in_(["analyst", "admin"])))
+        assignee = user_res.scalar_one_or_none()
+        if not assignee:
+            raise HTTPException(status_code=404, detail="Target analyst not found")
+        inc.assigned_to_id = assignee.id
+        action_comment = body.comment or f"Assigned to {assignee.full_name} ({assignee.email})"
+    else:
+        inc.assigned_to_id = None
+        action_comment = body.comment or "Incident unassigned"
+
+    if inc.status in ("new", "submitted") and inc.assigned_to_id is not None:
+        old_status = inc.status
+        inc.status = "in_review"
+    else:
+        old_status = inc.status
+
+    history = StatusHistory(
+        incident_id=inc.id,
+        old_status=old_status,
+        new_status=inc.status,
+        changed_by_id=current_user.id,
+        comment=action_comment
+    )
+    db.add(history)
+    db.add(AuditLog(
+        user_id=current_user.id,
+        action="assign_incident",
+        entity_type="incident",
+        entity_id=str(inc.id),
+        details={"assigned_to_id": body.assigned_to_id, "comment": action_comment}
+    ))
+    await db.commit()
+    await db.refresh(inc)
+
+    return IncidentListItem(
+        id=str(inc.id),
+        incident_number=inc.incident_number,
+        title=inc.title,
+        category=inc.category,
+        severity=inc.severity,
+        status=inc.status,
+        description=inc.description,
+        affected_systems=inc.affected_systems,
+        reporter_id=str(inc.reporter_id),
+        reporter_name=inc.reporter.full_name if inc.reporter else None,
+        assigned_to_id=str(inc.assigned_to_id) if inc.assigned_to_id else None,
+        assigned_to_name=assignee.full_name if assignee else None,
+        reported_at=inc.reported_at,
+        updated_at=inc.updated_at,
+        evidence_count=len(inc.evidence_files) if inc.evidence_files else 0,
+        has_analysis=inc.analysis is not None,
+    )
+
+
+@router.post("/{incident_id}/resolve", response_model=IncidentListItem)
+async def resolve_incident(
+    incident_id: str,
+    body: ResolveIncidentRequest,
+    current_user: User = Depends(require_analyst_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    try:
+        u_id = uuid.UUID(incident_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid incident UUID format")
+
+    stmt = select(Incident).options(
+        selectinload(Incident.reporter),
+        selectinload(Incident.assigned_to),
+        selectinload(Incident.evidence_files),
+        selectinload(Incident.analysis),
+    ).where(Incident.id == u_id)
+    res = await db.execute(stmt)
+    inc = res.scalar_one_or_none()
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    old_status = inc.status
+    inc.status = "resolved"
+    inc.resolution_category = body.resolution_category.strip()
+    inc.resolution_summary = body.resolution_summary.strip()
+    inc.actions_taken = body.actions_taken.strip()
+    inc.resolved_at = datetime.now(timezone.utc)
+    inc.resolved_by_id = current_user.id
+
+    history = StatusHistory(
+        incident_id=inc.id,
+        old_status=old_status,
+        new_status="resolved",
+        changed_by_id=current_user.id,
+        comment=f"Resolved ({inc.resolution_category}): {inc.resolution_summary[:120]}"
+    )
+    db.add(history)
+    db.add(AuditLog(
+        user_id=current_user.id,
+        action="resolve_incident",
+        entity_type="incident",
+        entity_id=str(inc.id),
+        details={"resolution_category": inc.resolution_category}
+    ))
+    await db.commit()
+    await db.refresh(inc)
+
+    return IncidentListItem(
+        id=str(inc.id),
+        incident_number=inc.incident_number,
+        title=inc.title,
+        category=inc.category,
+        severity=inc.severity,
+        status=inc.status,
+        description=inc.description,
+        affected_systems=inc.affected_systems,
+        reporter_id=str(inc.reporter_id),
+        reporter_name=inc.reporter.full_name if inc.reporter else None,
+        assigned_to_id=str(inc.assigned_to_id) if inc.assigned_to_id else None,
+        assigned_to_name=inc.assigned_to.full_name if inc.assigned_to else None,
+        reported_at=inc.reported_at,
+        updated_at=inc.updated_at,
+        evidence_count=len(inc.evidence_files) if inc.evidence_files else 0,
+        has_analysis=inc.analysis is not None,
+    )
+
+
+@router.post("/{incident_id}/false-positive", response_model=IncidentListItem)
+async def report_false_positive(
+    incident_id: str,
+    body: FalsePositiveRequest,
+    current_user: User = Depends(require_analyst_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    try:
+        u_id = uuid.UUID(incident_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid incident UUID format")
+
+    stmt = select(Incident).options(
+        selectinload(Incident.reporter),
+        selectinload(Incident.assigned_to),
+        selectinload(Incident.evidence_files),
+        selectinload(Incident.analysis),
+    ).where(Incident.id == u_id)
+    res = await db.execute(stmt)
+    inc = res.scalar_one_or_none()
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    old_status = inc.status
+    inc.status = "false_positive"
+    inc.false_positive_reason = body.explanation.strip()
+    inc.resolved_at = datetime.now(timezone.utc)
+    inc.resolved_by_id = current_user.id
+
+    history = StatusHistory(
+        incident_id=inc.id,
+        old_status=old_status,
+        new_status="false_positive",
+        changed_by_id=current_user.id,
+        comment=f"Marked as False Positive: {inc.false_positive_reason[:120]}"
+    )
+    db.add(history)
+    db.add(AuditLog(
+        user_id=current_user.id,
+        action="false_positive_incident",
+        entity_type="incident",
+        entity_id=str(inc.id),
+        details={"explanation": inc.false_positive_reason}
+    ))
+    await db.commit()
+    await db.refresh(inc)
+
+    return IncidentListItem(
+        id=str(inc.id),
+        incident_number=inc.incident_number,
+        title=inc.title,
+        category=inc.category,
+        severity=inc.severity,
+        status=inc.status,
+        description=inc.description,
+        affected_systems=inc.affected_systems,
+        reporter_id=str(inc.reporter_id),
+        reporter_name=inc.reporter.full_name if inc.reporter else None,
+        assigned_to_id=str(inc.assigned_to_id) if inc.assigned_to_id else None,
+        assigned_to_name=inc.assigned_to.full_name if inc.assigned_to else None,
+        reported_at=inc.reported_at,
+        updated_at=inc.updated_at,
+        evidence_count=len(inc.evidence_files) if inc.evidence_files else 0,
+        has_analysis=inc.analysis is not None,
     )

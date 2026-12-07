@@ -14,4 +14,4 @@ dist/
 build/
 
 # Temporary audio
-*.aiff
+git rm -r --cached .*.aiff

@@ -57,7 +57,8 @@ export type IncidentStatus =
   | 'analysing'
   | 'analyst_reviewed'
   | 'resolved'
-  | 'closed';
+  | 'closed'
+  | 'false_positive';
 
 export type IncidentPriority = 'critical' | 'high' | 'medium' | 'low';
 
@@ -90,8 +91,17 @@ export interface Incident {
   affectedSystems?: string;
   evidence: EvidenceMetadata[];
   analystId?: string;
+  assignedToId?: string;
+  assignedToName?: string;
+  assignedToEmail?: string;
   analystNotes?: string;
   resolutionNotes?: string;
+  resolutionCategory?: string;
+  resolutionSummary?: string;
+  actionsTaken?: string;
+  resolvedAt?: string;
+  resolvedByName?: string;
+  falsePositiveReason?: string;
   tags: string[];
 }
 
@@ -184,6 +194,8 @@ export interface DashboardSummary {
   highPriorityReports: number;
   unassignedReports?: number;
   criticalHighCount?: number;
+  assignedToMe?: number;
+  pendingInvestigations?: number;
   severityDistribution?: Array<{ severity: string; count: number }>;
   categoryDistribution: Array<{ category: IncidentCategory; count: number }>;
   statusBreakdown: Array<{ status: IncidentStatus; count: number }>;
@@ -206,6 +218,7 @@ export interface IncidentFilters {
   severity?: IncidentSeverity | '';
   status?: IncidentStatus | '';
   reportedBy?: string;
+  assignedToMe?: boolean;
   page?: number;
   pageSize?: number;
   sortBy?: keyof Incident;

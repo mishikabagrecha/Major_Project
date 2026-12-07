@@ -53,6 +53,10 @@ function mapBackendStatusToFrontend(status: string): IncidentStatus {
       return 'analyst_reviewed';
     case 'resolved':
       return 'resolved';
+    case 'closed':
+      return 'closed';
+    case 'false_positive':
+      return 'false_positive';
     default:
       return 'submitted';
   }
@@ -99,6 +103,15 @@ function mapBackendIncidentToFrontend(inc: any): Incident {
     priority: inc.severity as IncidentSeverity,
     reportedBy: inc.reporter_id,
     reporterName: inc.reporter_name || inc.reporter?.full_name || undefined,
+    assignedToId: inc.assigned_to_id || undefined,
+    assignedToName: inc.assigned_to_name || undefined,
+    assignedToEmail: inc.assigned_to_email || undefined,
+    resolutionCategory: inc.resolution_category || undefined,
+    resolutionSummary: inc.resolution_summary || undefined,
+    actionsTaken: inc.actions_taken || undefined,
+    resolvedAt: inc.resolved_at || undefined,
+    resolvedByName: inc.resolved_by_name || undefined,
+    falsePositiveReason: inc.false_positive_reason || undefined,
     reportedAt: inc.reported_at,
     updatedAt: inc.updated_at,
     incidentDate: inc.reported_at,
@@ -319,6 +332,9 @@ export const incidentApi = {
     if (filters.status) {
       params.set('status', mapFrontendStatusToBackend(filters.status as IncidentStatus));
     }
+    if (filters.assignedToMe) params.set('assigned_to_me', 'true');
+    if (filters.sortBy) params.set('sort_by', String(filters.sortBy === 'reportedAt' ? 'reported_at' : filters.sortBy));
+    if (filters.sortOrder) params.set('sort_order', filters.sortOrder);
     if (filters.page) params.set('page', String(filters.page));
     if (filters.pageSize) params.set('page_size', String(filters.pageSize));
 
@@ -555,6 +571,47 @@ export const incidentApi = {
       token
     );
   },
+  getAnalysts: async (token?: string): Promise<ApiResult<Array<{ id: string; full_name: string; email: string; role: string }>>> => {
+    if (API_MODE === 'mock') return { ok: true, data: [] };
+    return httpRequest('GET', '/api/v1/incidents/analysts', undefined, token);
+  },
+
+  assign: async (
+    id: string,
+    assignedToId: string | null,
+    comment?: string,
+    token?: string
+  ): Promise<ApiResult<Incident>> => {
+    if (API_MODE === 'mock') return { ok: false, error: { code: 'UNSUPPORTED', message: 'Not supported in mock mode' } };
+    const res = await httpRequest<any>('PATCH', `/api/v1/incidents/${id}/assign`, {
+      assigned_to_id: assignedToId,
+      comment,
+    }, token);
+    if (!res.ok) return res;
+    return { ok: true, data: mapBackendIncidentToFrontend(res.data) };
+  },
+
+  resolve: async (
+    id: string,
+    payload: { resolution_category: string; resolution_summary: string; actions_taken: string },
+    token?: string
+  ): Promise<ApiResult<Incident>> => {
+    if (API_MODE === 'mock') return { ok: false, error: { code: 'UNSUPPORTED', message: 'Not supported in mock mode' } };
+    const res = await httpRequest<any>('POST', `/api/v1/incidents/${id}/resolve`, payload, token);
+    if (!res.ok) return res;
+    return { ok: true, data: mapBackendIncidentToFrontend(res.data) };
+  },
+
+  reportFalsePositive: async (
+    id: string,
+    explanation: string,
+    token?: string
+  ): Promise<ApiResult<Incident>> => {
+    if (API_MODE === 'mock') return { ok: false, error: { code: 'UNSUPPORTED', message: 'Not supported in mock mode' } };
+    const res = await httpRequest<any>('POST', `/api/v1/incidents/${id}/false-positive`, { explanation }, token);
+    if (!res.ok) return res;
+    return { ok: true, data: mapBackendIncidentToFrontend(res.data) };
+  },
 };
 
 // ─── Dashboard API ────────────────────────────────────────────────────────────
@@ -600,6 +657,8 @@ export const dashboardApi = {
       data: {
         totalReports: data.metrics?.total_incidents ?? 0,
         openIncidents: data.metrics?.open_incidents ?? data.metrics?.in_review ?? 0,
+        assignedToMe: data.metrics?.assigned_to_me ?? 0,
+        pendingInvestigations: data.metrics?.pending_investigations ?? 0,
         resolvedReports: data.metrics?.resolved ?? 0,
         highPriorityReports: data.metrics?.critical ?? 0,
         unassignedReports: data.metrics?.unassigned ?? 0,
@@ -611,5 +670,75 @@ export const dashboardApi = {
         recentActivity: activities,
       },
     };
+  },
+};
+
+
+// ─── Admin Platform API ──────────────────────────────────────────────────────
+
+export const adminApi = {
+  getOverview: async (token?: string): Promise<ApiResult<any>> => {
+    return httpRequest('GET', '/api/v1/admin/overview', undefined, token);
+  },
+
+  listUsers: async (
+    params: { search?: string; role?: string; is_active?: string; page?: number; page_size?: number },
+    token?: string
+  ): Promise<ApiResult<any>> => {
+    const q = new URLSearchParams();
+    if (params.search) q.set('search', params.search);
+    if (params.role) q.set('role', params.role);
+    if (params.is_active === 'true' || params.is_active === 'false') q.set('is_active', params.is_active);
+    if (params.page) q.set('page', String(params.page));
+    if (params.page_size) q.set('page_size', String(params.page_size));
+    return httpRequest('GET', `/api/v1/admin/users?${q.toString()}`, undefined, token);
+  },
+
+  createUser: async (
+    payload: { email: string; full_name: string; role: string; department?: string; password: string },
+    token?: string
+  ): Promise<ApiResult<any>> => {
+    return httpRequest('POST', '/api/v1/admin/users', payload, token);
+  },
+
+  updateUser: async (
+    userId: string,
+    payload: { full_name?: string; role?: string; department?: string; is_active?: boolean },
+    token?: string
+  ): Promise<ApiResult<any>> => {
+    return httpRequest('PATCH', `/api/v1/admin/users/${userId}`, payload, token);
+  },
+
+  resetPassword: async (userId: string, newPassword: string, token?: string): Promise<ApiResult<any>> => {
+    return httpRequest('POST', `/api/v1/admin/users/${userId}/reset-password`, { new_password: newPassword }, token);
+  },
+
+  getAnalysts: async (token?: string): Promise<ApiResult<any>> => {
+    return httpRequest('GET', '/api/v1/admin/analysts', undefined, token);
+  },
+
+  reopenIncident: async (incidentId: string, reason: string, token?: string): Promise<ApiResult<any>> => {
+    return httpRequest('POST', `/api/v1/admin/incidents/${incidentId}/reopen`, { reason }, token);
+  },
+
+  listAuditLogs: async (
+    params: { search?: string; action?: string; entity_type?: string; page?: number; page_size?: number },
+    token?: string
+  ): Promise<ApiResult<any>> => {
+    const q = new URLSearchParams();
+    if (params.search) q.set('search', params.search);
+    if (params.action) q.set('action', params.action);
+    if (params.entity_type) q.set('entity_type', params.entity_type);
+    if (params.page) q.set('page', String(params.page));
+    if (params.page_size) q.set('page_size', String(params.page_size));
+    return httpRequest('GET', `/api/v1/admin/audit-logs?${q.toString()}`, undefined, token);
+  },
+
+  getSettings: async (token?: string): Promise<ApiResult<any>> => {
+    return httpRequest('GET', '/api/v1/admin/settings', undefined, token);
+  },
+
+  updateSettings: async (payload: any, token?: string): Promise<ApiResult<any>> => {
+    return httpRequest('PUT', '/api/v1/admin/settings', payload, token);
   },
 };

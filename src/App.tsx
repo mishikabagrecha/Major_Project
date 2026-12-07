@@ -17,6 +17,12 @@ import AnalystConsolePage from '@/pages/AnalystConsolePage';
 import SettingsPage from '@/pages/SettingsPage';
 import CheckSuspiciousPage from '@/pages/CheckSuspiciousPage';
 import SecurityTipsPage from '@/pages/SecurityTipsPage';
+import AdminOverviewPage from '@/pages/admin/AdminOverviewPage';
+import AdminUsersPage from '@/pages/admin/AdminUsersPage';
+import AdminAnalystsPage from '@/pages/admin/AdminAnalystsPage';
+import AdminIncidentsPage from '@/pages/admin/AdminIncidentsPage';
+import AdminAuditLogsPage from '@/pages/admin/AdminAuditLogsPage';
+import AdminSystemSettingsPage from '@/pages/admin/AdminSystemSettingsPage';
 
 export function App() {
   const { isAuthenticated, token, user } = useAuthStore();
@@ -27,7 +33,7 @@ export function App() {
       <Routes>
         {/* Public routes */}
         <Route path="/" element={<LandingPage />} />
-        <Route path="/login" element={isAuthed ? <Navigate to={user?.role === 'analyst' || user?.role === 'admin' ? '/analyst' : '/dashboard'} replace /> : <LoginPage />} />
+        <Route path="/login" element={isAuthed ? <Navigate to={user?.role === 'admin' ? '/admin' : user?.role === 'analyst' ? '/analyst' : '/dashboard'} replace /> : <LoginPage />} />
         <Route path="/register" element={isAuthed ? <Navigate to="/dashboard" replace /> : <RegisterPage />} />
         <Route path="/demo" element={<DemoEntryPage />} />
 
@@ -67,6 +73,14 @@ export function App() {
 
           {/* Settings */}
           <Route path="/settings" element={<SettingsPage />} />
+
+          {/* Admin Portal — requires admin role */}
+          <Route path="/admin" element={<ProtectedRoute requiredRole={['admin']}><AdminOverviewPage /></ProtectedRoute>} />
+          <Route path="/admin/users" element={<ProtectedRoute requiredRole={['admin']}><AdminUsersPage /></ProtectedRoute>} />
+          <Route path="/admin/analysts" element={<ProtectedRoute requiredRole={['admin']}><AdminAnalystsPage /></ProtectedRoute>} />
+          <Route path="/admin/incidents" element={<ProtectedRoute requiredRole={['admin']}><AdminIncidentsPage /></ProtectedRoute>} />
+          <Route path="/admin/audit-logs" element={<ProtectedRoute requiredRole={['admin']}><AdminAuditLogsPage /></ProtectedRoute>} />
+          <Route path="/admin/settings" element={<ProtectedRoute requiredRole={['admin']}><AdminSystemSettingsPage /></ProtectedRoute>} />
         </Route>
 
         {/* Fallback */}

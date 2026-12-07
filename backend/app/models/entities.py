@@ -25,7 +25,7 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
     # Relationships
-    incidents: Mapped[List["Incident"]] = relationship("Incident", back_populates="reporter", cascade="all, delete-orphan")
+    incidents: Mapped[List["Incident"]] = relationship("Incident", back_populates="reporter", foreign_keys="Incident.reporter_id", cascade="all, delete-orphan")
     notes: Mapped[List["AnalystNote"]] = relationship("AnalystNote", back_populates="author")
     audit_logs: Mapped[List["AuditLog"]] = relationship("AuditLog", back_populates="user")
 
@@ -42,11 +42,20 @@ class Incident(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False)
     affected_systems: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     reporter_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    assigned_to_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
+    resolution_category: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    resolution_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    actions_taken: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    false_positive_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
     # Relationships
-    reporter: Mapped["User"] = relationship("User", back_populates="incidents")
+    reporter: Mapped["User"] = relationship("User", back_populates="incidents", foreign_keys=[reporter_id])
+    assigned_to: Mapped[Optional["User"]] = relationship("User", foreign_keys=[assigned_to_id])
+    resolved_by: Mapped[Optional["User"]] = relationship("User", foreign_keys=[resolved_by_id])
     evidence_files: Mapped[List["Evidence"]] = relationship("Evidence", back_populates="incident", cascade="all, delete-orphan")
     analysis: Mapped[Optional["IncidentAnalysis"]] = relationship("IncidentAnalysis", back_populates="incident", uselist=False, cascade="all, delete-orphan")
     status_history: Mapped[List["StatusHistory"]] = relationship("StatusHistory", back_populates="incident", cascade="all, delete-orphan", order_by="StatusHistory.changed_at.desc()")
@@ -145,3 +154,12 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     user: Mapped[Optional["User"]] = relationship("User", back_populates="audit_logs")
+
+
+class SystemSetting(Base):
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSON, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+    updated_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

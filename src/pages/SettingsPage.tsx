@@ -48,6 +48,7 @@ export default function SettingsPage() {
               color: '#F1F4F8',
               cursor: 'pointer',
               textAlign: 'left',
+              whiteSpace: 'normal',
             }}
             id="theme-select-dark"
           >
@@ -81,6 +82,7 @@ export default function SettingsPage() {
               color: '#202631',
               cursor: 'pointer',
               textAlign: 'left',
+              whiteSpace: 'normal',
             }}
             id="theme-select-light"
           >

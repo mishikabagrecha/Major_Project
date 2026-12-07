@@ -169,7 +169,7 @@ export default function LoginPage() {
                 onClick={() => fillDemoAccount('alice@university.edu', 'password123')}
                 id="demo-login-student"
               >
-                Student (Alice)
+                Student (Ananya)
               </button>
               <button
                 type="button"
@@ -177,7 +177,7 @@ export default function LoginPage() {
                 onClick={() => fillDemoAccount('bob@university.edu', 'password123')}
                 id="demo-login-analyst"
               >
-                Analyst (Bob)
+                Analyst (Rohan)
               </button>
               <button
                 type="button"
